@@ -274,8 +274,11 @@ class DynamoSystem:
         axes = list(self.root.rglob("eje_suave_axis.json"))
         if not points or not axes:
             return False
+        backup = axes[0].with_suffix(".json.bak")
+        if not backup.exists():
+            backup.write_bytes(axes[0].read_bytes())
         axes[0].write_text(json.dumps({"method": "recalibrado",
-                                       "points": points}), encoding="utf-8")
+                                        "points": points}), encoding="utf-8")
         return True
 
     # --------------------------------------------------------------- controls
