@@ -1,4 +1,4 @@
-"""Proceso completo dentro de epy_dynamo: referencias, cortes y evaluacion.
+﻿"""Proceso completo dentro de epy_dynamo: referencias, cortes y evaluacion.
 
 Lee las laminas de referencia (DXF del ZIP), extrae la calzada tipica entre
 bordillos, corta el modelo en las estaciones, evalua por elemento (vector e
@@ -377,11 +377,10 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                                 q = -q
                             our = np.interp(q, offsets, zs, left=np.nan,
                                             right=np.nan)
-                            valid = valid_ref & np.isfinite(reference) \
-                                & np.isfinite(our)
+                            valid = np.isfinite(reference) & np.isfinite(our)
                             if valid.sum() < 20:
                                 continue
-                            centered = (ref - our)[valid]
+                            centered = (reference - our)[valid]
                             centered = centered - centered.mean()
                             score = float(np.mean(np.abs(centered) <= TOL))
                             if best is None or score > best[0]:
@@ -390,7 +389,6 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
             if best is None:
                 continue
             _score, theta, station, reverse, shift, offsets, zs = best
-            valid = valid_ref & np.isfinite(ref)
             info = detect(offsets, zs)
             q = query - shift
             if reverse:
