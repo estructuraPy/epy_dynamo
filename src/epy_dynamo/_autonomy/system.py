@@ -51,6 +51,7 @@ class DynamoSystem:
     stop_event: threading.Event = field(default_factory=threading.Event)
     pause_event: threading.Event = field(default_factory=threading.Event)
     status: dict = field(default_factory=dict)
+    on_update: object = None
 
     def __post_init__(self) -> None:
         self.config_path = Path(self.config_path)
@@ -66,6 +67,15 @@ class DynamoSystem:
         self.reference_dir = self.root / "60_Dibujo" / "referencia"
         self.agent = None
         self._build_agent()
+
+    def _notify(self, message: str, **extra: object) -> None:
+        """Report progress to the caller (dock/log) as the process runs."""
+        if self.on_update is None:
+            return
+        try:
+            self.on_update({"message": message, **extra})
+        except Exception:  # noqa: BLE001 - la UI no debe romper el proceso
+            pass
 
     # ------------------------------------------------------------------ inputs
     def inputs(self) -> dict:
@@ -140,15 +150,19 @@ class DynamoSystem:
         if not self.validate():
             self.status["error"] = "faltan entradas: RVT, ZIP o PDF"
             return self.status
-        self.prepare_reference()
+        sheets = self.prepare_reference()
+        self._notify("Referencia lista (%d láminas)" % len(sheets))
         index = 0
         while not self.stop_event.is_set():
             if self.pause_event.is_set():
                 time.sleep(0.2)
                 continue
+            self._notify("Ciclo de calibración iniciado")
             self.run_calibration()
             passed = int(self.status.get("details_passed", 0))
             total = int(self.status.get("details_total", 0))
+            self._notify("Ciclo terminado", score=float(self.status.get("score", 0)),
+                         details_passed=passed, details_total=total)
             self.status["technique"] = "ciclo_calibracion"
             if total and passed >= total:
                 self.status["ok"] = True
@@ -171,8 +185,11 @@ class DynamoSystem:
             self.status.update({"calibration_error":
                                 "faltan la malla 3D y el eje del motor"})
             return self.status
+        self._notify("Convirtiendo láminas de referencia a DXF…")
         self._ensure_reference_dxfs()
+        self._notify("Procesando secciones y estrategias…")
         report = process.run_process(self.reference_dir, mesh, axis, out)
+        self._notify("Calculando propuesta de eje…")
         proposal = process.recalibrate_axis(report, axis, out)
         details = [value["within2cm"] for row in report.get("sections", [])
                    for value in row.get("vector", {}).values()]
