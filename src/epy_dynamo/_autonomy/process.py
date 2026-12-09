@@ -295,7 +295,7 @@ def _compose(base, calzada, info, query):
 
 
 def recalibrate_axis(evaluation, axis_path, out_dir):
-    """Propuesta no destructiva de eje corregido por las diferencias."""
+    """Non-destructive proposal of the axis corrected by differences."""
     axis_doc = json.loads(Path(axis_path).read_text(encoding="utf-8-sig"))
     points = np.asarray(axis_doc.get("puntos", axis_doc.get("points")),
                         dtype=float)[:, :2]
