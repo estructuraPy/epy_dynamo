@@ -1,0 +1,333 @@
+"""Sistema autonomo de epy_dynamo: RVT + ZIP + PDF -> todo el proceso.
+
+La app recibe tres entradas (modelo Revit, ZIP de planos, PDF) y ejecuta el
+proceso completo: extraer la referencia, derivar el eje, trazar con formas
+conocidas, evaluar (vector + imagen por elemento y por seccion recortada) y
+recalibrar con distintas tecnicas hasta que cada detalle alcanza el objetivo
+(90% a 2 cm). No se detiene salvo que se alcance el objetivo o que el usuario
+pulse Pausar/Detener.
+
+El agente DeepSeek se construye con ``epy_agent`` (proveedor del catalogo,
+por defecto ``deepseek``); si no esta disponible, el bucle usa la lista de
+tecnicas en orden (degradacion controlada).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+INPUT_KEYS = ("model", "reference_zip", "reference_pdf")
+STAGES = ("eje", "perfil", "secciones", "calibracion")
+STAGE_ARTIFACTS = {
+    "eje": ("stages/05_secciones/out/evidencia_3d.dwg",),
+    "perfil": ("stages/04_perfil/out/perfil_longitudinal.dxf",),
+    "secciones": ("stages/05_secciones/out/Civil_Secciones_5m_E5.dwg",),
+    "calibracion": ("stages/05_secciones/out/calibration_zip_final2.json",),
+}
+
+TECHNIQUE_ARGS = {
+    "refinar_estacion": {"station_step": 0.1},
+    "evaluar_vector": {},
+    "evaluar_imagen": {},
+    "recolocar_detalle": {"station_step": 0.15},
+    "ajustar_achurado": {},
+    "refinar": {"station_step": 0.1},
+}
+
+
+@dataclass
+class DynamoSystem:
+    """Orquestador autonomo de la generacion y calibracion de secciones."""
+
+    config_path: Path
+    stop_event: threading.Event = field(default_factory=threading.Event)
+    pause_event: threading.Event = field(default_factory=threading.Event)
+    status: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.config_path = Path(self.config_path)
+        self.config = json.loads(
+            self.config_path.read_text(encoding="utf-8-sig"))
+        project = self.config.get("project", {})
+        root = project.get("root") or str(self.config_path.parent)
+        self.root = Path(root)
+        self.project = project
+        autonomy = self.config.get("autonomy", {})
+        self.goal = float(autonomy.get("goal_per_detail", 0.9))
+        self.techniques = list(autonomy.get("techniques", []))
+        self.reference_dir = self.root / "reference"
+        self.agent = None
+        self._build_agent()
+
+    # ------------------------------------------------------------------ inputs
+    def inputs(self) -> dict:
+        """Return the three inputs the system consumes."""
+        return {key: self.project.get(key) for key in INPUT_KEYS}
+
+    def resolve(self, value: str) -> Path:
+        """Resolve a project path against the project root."""
+        path = Path(value or "")
+        return path if path.is_absolute() else self.root / path
+
+    def validate(self) -> bool:
+        """Check that the RVT, the ZIP and the PDF exist."""
+        missing = [key for key, value in self.inputs().items()
+                   if not value or not self.resolve(value).exists()]
+        self.status["inputs"] = {"ok": not missing, "missing": missing}
+        return not missing
+
+    # ------------------------------------------------------------- agent (LLM)
+    def _build_agent(self) -> None:
+        try:
+            import epy_agent
+
+            autonomy = self.config.get("autonomy", {})
+            provider = autonomy.get("provider", "deepseek")
+            model = autonomy.get("model", "deepseek-v4-pro")
+            self.agent = epy_agent.Agent(
+                epy_agent.chat_completion(provider, model))
+            for name in self.techniques:
+                self.agent.register_tool(
+                    name, lambda name=name: self.run_technique(name), name)
+            self.status["agent"] = {"provider": provider, "model": model}
+        except Exception as exc:  # noqa: BLE001 - degradacion controlada
+            self.status["agent"] = {"error": type(exc).__name__}
+
+    # ---------------------------------------------------------------- reference
+    def prepare_reference(self) -> list:
+        """Extract the ZIP and list the Revit section sheets."""
+        zip_path = self.resolve(self.project.get("reference_zip", ""))
+        self.reference_dir.mkdir(parents=True, exist_ok=True)
+        if zip_path.exists():
+            with zipfile.ZipFile(zip_path) as archive:
+                archive.extractall(self.reference_dir)
+        sheets = sorted(str(p) for p in self.reference_dir.rglob("C-30*.dwg"))
+        self.status["reference_sheets"] = sheets
+        return sheets
+
+    # --------------------------------------------------------------- techniques
+    def run_technique(self, name: str) -> float:
+        """Run one calibration technique and return its score."""
+        from epy_dynamo._core._config import open_config
+        from epy_dynamo._stages import calibracion
+
+        config = open_config(self.config_path)
+        arguments = TECHNIQUE_ARGS.get(name, {})
+        report = calibracion.run(config, **arguments)
+        return self.score(report)
+
+    def score(self, report: dict) -> float:
+        """Lowest per-detail/section score (the goal is per section detail)."""
+        rows = [item for item in report.get("matches", [])
+                if "within2cm" in item]
+        if not rows:
+            summary = report.get("summary", {})
+            return float(summary.get("within2cm", 0.0)) if summary else 0.0
+        return min(float(item["within2cm"]) for item in rows)
+
+    # ---------------------------------------------------------------- run loop
+    def run(self) -> dict:
+        """Do not stop until the goal is met or the user pauses/stops."""
+        self.status.update({"ok": False, "goal": self.goal})
+        if not self.validate():
+            self.status["error"] = "faltan entradas: RVT, ZIP o PDF"
+            return self.status
+        self.prepare_reference()
+        index = 0
+        while not self.stop_event.is_set():
+            if self.pause_event.is_set():
+                time.sleep(0.2)
+                continue
+            self.run_calibration()
+            passed = int(self.status.get("details_passed", 0))
+            total = int(self.status.get("details_total", 0))
+            self.status["technique"] = "ciclo_calibracion"
+            if total and passed >= total:
+                self.status["ok"] = True
+                break
+            if self.stop_event.is_set():
+                break
+            time.sleep(0.5)
+        self.status["stopped"] = self.stop_event.is_set()
+        return self.status
+
+    def run_calibration(self) -> dict:
+        """Ejecuta el proceso completo dentro del proyecto (extraccion,
+        estrategias, recalibracion) y evalua el objetivo por detalle."""
+        scripts = self.root / "stages" / "05_secciones" / "scripts"
+        steps = [
+            ("extraer_formas", scripts / "extract_shapes.py"),
+            ("evaluar_estrategias", scripts / "compose_evaluate.py"),
+            ("recalibrar_eje", scripts / "recalibrate_axis.py"),
+        ]
+        results = []
+        for name, script in steps:
+            if self.stop_event.is_set():
+                break
+            while self.pause_event.is_set():
+                time.sleep(0.2)
+            if not script.exists():
+                results.append({"step": name, "error": "script ausente"})
+                continue
+            process = subprocess.run(
+                [sys.executable, str(script)], capture_output=True, text=True,
+                encoding="utf-8", errors="replace")
+            results.append({"step": name, "returncode": process.returncode,
+                            "tail": (process.stdout or "")[-300:]})
+            if process.returncode != 0:
+                break
+        evaluation = (self.root / "stages" / "05_secciones" / "out"
+                      / "detalles" / "evaluation.json")
+        details = []
+        if evaluation.exists():
+            data = json.loads(evaluation.read_text(encoding="utf-8-sig"))
+            details = [item["within2cm"]
+                       for row in data.get("sections", [])
+                       for item in row.get("vector", {}).values()]
+            try:
+                self._versions().snapshot(
+                    "calibracion", [str(evaluation)])
+            except Exception:  # noqa: BLE001 - versionado opcional
+                pass
+        self.status.update({
+            "calibration": results,
+            "score": (sum(details) / len(details)) if details else 0.0,
+            "details_total": len(details),
+            "details_passed": sum(1 for value in details
+                                  if value >= self.goal),
+        })
+        return self.status
+
+    # --------------------------------------------------------------- controls
+    def pause(self) -> None:
+        """Pause the loop after the current technique."""
+        self.pause_event.set()
+
+    def resume(self) -> None:
+        """Resume a paused loop."""
+        self.pause_event.clear()
+
+    def stop(self) -> None:
+        """Stop the loop explicitly."""
+        self.stop_event.set()
+
+    # ---------------------------------------------------- etapas e integracion
+    def artifact_paths(self, stage: str) -> list[Path]:
+        """Return the deliverable paths of one stage."""
+        return [self.root / item for item in STAGE_ARTIFACTS.get(stage, ())]
+
+    def _state_path(self) -> Path:
+        return self.root / ".epy_autonomy" / "state.json"
+
+    def _load_state(self) -> dict:
+        path = self._state_path()
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+        return {}
+
+    def _save_state(self, state: dict) -> None:
+        path = self._state_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(state, indent=1, ensure_ascii=False),
+                        encoding="utf-8")
+
+    @staticmethod
+    def _sha256(path: Path) -> str:
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def deliver(self, stage: str) -> dict:
+        """Checkpoint one stage: record the deliverable for user review."""
+        paths = [path for path in self.artifact_paths(stage) if path.exists()]
+        state = self._load_state()
+        state[stage] = {
+            "delivered": [str(path) for path in paths],
+            "sha256": {str(path): self._sha256(path) for path in paths},
+            "integrated": False,
+        }
+        self._save_state(state)
+        try:
+            version = self._versions().snapshot(
+                stage, [str(path) for path in paths])
+        except Exception as exc:  # noqa: BLE001 - versionado opcional
+            version = {"error": type(exc).__name__}
+        self.status.update({
+            "stage": stage,
+            "deliver": [str(path) for path in paths],
+            "version": version,
+            "fidelity": {"preserve_xyz": True, "transforms": "none",
+                         "georeference": self.config.get(
+                             "fidelity", {}).get("georeference", "as-is")},
+        })
+        return self.status
+
+    def integrate(self, stage: str, edited: str | None = None) -> dict:
+        """Integrate the user's edit: same file changed or a chosen file."""
+        targets = self.artifact_paths(stage)
+        state = self._load_state()
+        record = state.get(stage, {})
+        integrated = []
+        if edited:
+            source = Path(edited)
+            target = next((item for item in targets
+                           if item.name == source.name),
+                          targets[0] if targets else None)
+            if target is not None and source.exists():
+                if target.exists():
+                    shutil.copy2(target, target.with_suffix(
+                        target.suffix + ".bak"))
+                shutil.copy2(source, target)
+                integrated.append(str(target))
+        else:
+            for target in targets:
+                if not target.exists():
+                    continue
+                previous = record.get("sha256", {}).get(str(target))
+                if previous and self._sha256(target) != previous:
+                    integrated.append(str(target))
+        state[stage] = {
+            "delivered": record.get("delivered", []),
+            "sha256": {str(path): self._sha256(path)
+                       for path in targets if path.exists()},
+            "integrated": bool(integrated),
+        }
+        self._save_state(state)
+        try:
+            version = self._versions().snapshot(stage, integrated)
+        except Exception as exc:  # noqa: BLE001 - versionado opcional
+            version = {"error": type(exc).__name__}
+        self.status.update({"stage": stage, "integrated": integrated,
+                            "version": version})
+        return self.status
+
+    # ------------------------------------------------------------- versionado
+    def _versions(self):
+        from epy_dynamo._autonomy.versioning import ProjectVersions
+
+        return ProjectVersions(self.root)
+
+    def history(self, stage: str) -> list:
+        """List the versions registered for one stage."""
+        return self._versions().history(stage)
+
+    def diff(self, stage: str, before: int, after: int) -> str:
+        """Unified diff between two versions of one stage."""
+        return self._versions().diff(stage, before, after)
+
+    def pack_zepy(self, target: str | None = None) -> str:
+        """Package the project kepy plus its origin references as a zepy."""
+        destination = Path(target) if target else self.root / "proyecto.zepy"
+        references = [str(self.resolve(self.project[key]))
+                      for key in INPUT_KEYS if self.project.get(key)]
+        return str(self._versions().pack_zepy(destination, references))

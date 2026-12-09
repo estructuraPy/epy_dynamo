@@ -1,0 +1,133 @@
+﻿{
+  "config_id": "pipeline",
+  "version": "1.0.0",
+  "description": "Revit 2026 to Civil 3D 2027: export 3D views to DWG, build TIN surfaces, derive the vehicular axis and sample sections.",
+  "audit_status": "n_a",
+  "audit_notes": "Pipeline configuration: file locations, view and category names, surface names, sampling parameters. No physical or monetary magnitude.",
+  "references": {
+    "entries": []
+  },
+  "project": {
+    "name": "paseo_de_los_estudiantes",
+    "root": "",
+    "source": "",
+    "model": "paseo_de_los_estudiantes_rt_2026_11_5_0.rvt",
+    "reference_zip": "paseo_de_los_estudiantes_11_5_0_dwg.zip",
+    "reference_pdf": "paseo_de_los_estudiantes_11_5_0.pdf"
+  },
+  "revit": {
+    "exe": "C:\\Program Files\\Autodesk\\Revit 2026\\Revit.exe",
+    "export_setup": "Export_Civil_Polymesh",
+    "shared_coords": true,
+    "views": [
+      {
+        "name": "3D_Carretera",
+        "create": true,
+        "categories": [
+          "OST_Roads",
+          "OST_Floors",
+          "OST_Curbs",
+          "OST_Topography"
+        ]
+      },
+      {
+        "name": "3D_Topo",
+        "create": true,
+        "categories": [
+          "OST_Topography",
+          "OST_Toposolid"
+        ]
+      }
+    ]
+  },
+  "civil3d": {
+    "exe": "C:\\Program Files\\Autodesk\\AutoCAD 2027\\acad.exe",
+    "template": "",
+    "surface_road": "Carretera_Revit",
+    "surface_topo": "Topografia_Revit",
+    "normal_z_min": 0.02,
+    "layer_axis": "",
+    "surface_style": "",
+    "alignment_style": "",
+    "section_style": "",
+    "sample_interval": 10.0,
+    "swath_left": 8.0,
+    "swath_right": 8.0,
+    "source_dwg": "",
+    "road_layer": "C-ROAD-____-OTLN",
+    "topo_layer": "C-TOPO-____-OTLN",
+    "axis_handle": ""
+  },
+  "axis": {
+    "material": "AdoquÃ­n A1",
+    "method": "medial_axis",
+    "smooth": 3,
+    "simplify": 0.05,
+    "min_aspect": 1.4,
+    "manual_points": []
+  },
+  "stages": {
+    "revit": true,
+    "tin": true,
+    "sections": true
+  },
+  "paths": {
+    "config": "stages/00_shared/config",
+    "scripts": "stages/00_shared/scripts",
+    "graphs": "stages",
+    "runners": "stages",
+    "out": "stages/00_runs/out",
+    "logs": "stages/00_runs/logs"
+  },
+  "autonomy": {
+    "provider": "deepseek",
+    "model": "deepseek-v4-pro",
+    "goal_per_detail": 0.9,
+    "image_scope": "element+section",
+    "techniques": [
+      "extraer_formas",
+      "derivar_eje",
+      "trazar_formas",
+      "evaluar_vector",
+      "evaluar_imagen",
+      "recolocar_detalle",
+      "ajustar_achurado",
+      "refinar_estacion"
+    ]
+  },
+  "workflow": {
+    "order": [
+      "eje",
+      "superficie",
+      "secciones",
+      "detalles",
+      "calibracion"
+    ],
+    "surface_first": true,
+    "proposals": true,
+    "overwrite": false,
+    "proposals_dir": "propuestas"
+  },
+  "fidelity": {
+    "preserve_xyz": true,
+    "georeference": "as-is",
+    "transforms": "none",
+    "epsilon": 1e-06
+  },
+  "calibration": {
+    "shape_tol": 0.02,
+    "absolute_tol": 0.02,
+    "station_step": 0.25,
+    "around": 10.0,
+    "pass_fraction": 0.9,
+    "center_window": 0.5,
+    "profile_rule": "centro de la calzada en el punto mas alto (corona)",
+    "reference_alignment": "eje_suave_axis",
+    "orientations_deg": [
+      0.45,
+      179.65,
+      210.68,
+      269.65
+    ]
+  }
+}

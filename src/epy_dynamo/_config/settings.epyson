@@ -1,0 +1,12 @@
+{
+  "config_id": "settings",
+  "version": "1.0.0",
+  "description": "Default settings for epy_dynamo.",
+  "audit_status": "n_a",
+  "audit_notes": "Application defaults: language, last workspace, window geometry and the stage order. No physical, normative or monetary magnitude.",
+  "references": {"entries": []},
+  "language": "es",
+  "stage_order": ["revit", "tin", "sections"],
+  "axis_methods": ["medial_axis", "slices", "pca", "manual"],
+  "open_output_after_run": false
+}

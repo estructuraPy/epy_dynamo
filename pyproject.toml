@@ -1,0 +1,62 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "epy_dynamo"
+version = "0.1.0"
+description = "Revit 2026 to Civil 3D 2027 pipeline: DWG export, TIN surfaces, axis and sections."
+authors = [{ name = "Ing. Angel Navarro-Mora M.Sc.", email = "ahnavarro@itcr.ac.cr" }]
+maintainers = [{ name = "ANM Ingenieria", email = "ahnavarro@itcr.ac.cr" }]
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Intended Audience :: End Users/Desktop",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = [
+    "epy_export>=0.5.0",
+    "PySide6>=6.6",
+    "numpy>=1.24",
+    "scipy>=1.10",
+]
+
+[project.urls]
+Homepage = "https://www.anmingenieria.com/"
+Repository = "https://github.com/estructuraPy/epy_dynamo"
+Issues = "https://github.com/estructuraPy/epy_dynamo/issues"
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.11.0"]
+
+[project.gui-scripts]
+epy_dynamo = "epy_dynamo.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/epy_dynamo"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra -q --strict-markers --strict-config"
+
+[tool.coverage.run]
+source = ["src"]
+omit = ["*/tests/*", "*/__pycache__/*", "src/epy_dynamo/app.py", "src/epy_dynamo/_ui/*"]
+
+[tool.ruff]
+line-length = 79
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "N", "D", "UP", "B", "SIM"]
+ignore = ["D203", "D213"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]
