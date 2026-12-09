@@ -297,6 +297,8 @@ def recalibrate_axis(evaluation, axis_path, out_dir):
         np.linalg.norm(np.diff(points, axis=0), axis=1))])
     rows = []
     for item in evaluation.get("sections", []):
+        if item.get("scope") == "interseccion":
+            continue
         station = float(item["station"])
         theta = item.get("orientation")
         if theta is None:
@@ -335,7 +337,7 @@ def recalibrate_axis(evaluation, axis_path, out_dir):
 
 
 def run_process(reference_dir, mesh_path, axis_path, out_dir,
-                station_step=1.0, half=8.5) -> dict:
+                station_step=1.0, half=8.5, side_axes=None) -> dict:
     """Run references, cuts, strategies and per-element evaluation."""
     reference_dir = Path(reference_dir)
     mesh = json.loads(Path(mesh_path).read_text(encoding="utf-8-sig"))
@@ -345,6 +347,17 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
     cumulative = np.concatenate([[0.0], np.cumsum(
         np.linalg.norm(np.diff(axis, axis=0), axis=1))])
     length = float(cumulative[-1])
+    crossing = []
+    for item in side_axes or []:
+        side_path = Path(item)
+        if not side_path.exists():
+            continue
+        doc = json.loads(side_path.read_text(encoding="utf-8-sig"))
+        pts = np.asarray(doc.get("puntos", doc.get("points")), float)[:, :2]
+        if len(pts) == 0:
+            continue
+        dist = np.linalg.norm(pts[:, None, :] - axis[None, :, :], axis=2)
+        crossing.append(float(cumulative[int(np.argmin(dist)) % len(axis)]))
     verts, tris, offset = [], [], 0
     for layer in mesh.get("layers", {}).values():
         v = np.asarray(layer.get("vertices", []), float)
@@ -478,13 +491,27 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                 "vector": vector, "global": {"vector": global_v,
                                               "image": image},
             })
-    details = [value["within2cm"] for row in results
-               for value in row["vector"].values()]
+    for row in results:
+        near = any(abs(row["station"] - station) <= 2.0
+                   for station in crossing)
+        row["scope"] = "interseccion" if near else "paseo"
+    paseo = [value["within2cm"] for row in results
+             if row["scope"] == "paseo"
+             for value in row["vector"].values()]
+    inter = [value["within2cm"] for row in results
+             if row["scope"] == "interseccion"
+             for value in row["vector"].values()]
     payload = {"ok": True, "tolerance_m": TOL,
                 "calzada_width": calzada["width"] if calzada else None,
                 "sections": results,
-                "score": (sum(details) / len(details)) if details else 0.0,
-                "details_total": len(details)}
+                "score": (sum(paseo) / len(paseo)) if paseo else 0.0,
+                "details_total": len(paseo),
+                "details_passed": sum(1 for v in paseo if v >= 0.9),
+                "intersection": {
+                    "stations": [round(c, 2) for c in crossing],
+                    "details": len(inter),
+                    "passed": sum(1 for v in inter if v >= 0.9),
+                    "score": (sum(inter) / len(inter)) if inter else None}}
     out = Path(out_dir) / "detalles"
     out.mkdir(parents=True, exist_ok=True)
     (out / "evaluation.json").write_text(
