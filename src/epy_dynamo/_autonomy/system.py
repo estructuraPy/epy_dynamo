@@ -206,7 +206,12 @@ class DynamoSystem:
             self._notify("Error: no se generaron los DXF de referencia")
             return self.status
         self._notify("Procesando secciones y estrategias…")
-        report = process.run_process(self.reference_dir, mesh, axis, out)
+        try:
+            report = process.run_process(self.reference_dir, mesh, axis, out)
+        except Exception as exc:  # noqa: BLE001 - se reporta en el dock
+            self.status["calibration_error"] = f"{type(exc).__name__}: {exc}"
+            self._notify("Error al procesar secciones: %s" % exc)
+            return self.status
         self._notify("Calculando propuesta de eje…")
         proposal = process.recalibrate_axis(report, axis, out)
         details = [value["within2cm"] for row in report.get("sections", [])
