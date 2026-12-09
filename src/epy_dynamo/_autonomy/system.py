@@ -212,20 +212,21 @@ class DynamoSystem:
             return self.status
         self._notify("Procesando secciones y estrategias…")
         try:
-            report = process.run_process(self.reference_dir, mesh, axis, out)
+            side = [str(self.resolve(str(item))) for item in
+                    (self.config.get("project", {}).get("side_axes") or [])]
+            report = process.run_process(self.reference_dir, mesh, axis,
+                                         out, side_axes=side)
         except Exception as exc:  # noqa: BLE001 - se reporta en el dock
             self.status["calibration_error"] = f"{type(exc).__name__}: {exc}"
             self._notify("Error al procesar secciones: %s" % exc)
             return self.status
         self._notify("Calculando propuesta de eje…")
         proposal = process.recalibrate_axis(report, axis, out)
-        details = [value["within2cm"] for row in report.get("sections", [])
-                   for value in row.get("vector", {}).values()]
         self.status.update({
-            "score": (sum(details) / len(details)) if details else 0.0,
-            "details_total": len(details),
-            "details_passed": sum(1 for value in details
-                                  if value >= self.goal),
+            "score": report.get("score", 0.0),
+            "details_total": report.get("details_total", 0),
+            "details_passed": report.get("details_passed", 0),
+            "intersection": report.get("intersection"),
             "axis_proposal": str(proposal) if proposal else None,
         })
         try:
