@@ -153,6 +153,8 @@ class DynamoSystem:
         sheets = self.prepare_reference()
         self._notify("Referencia lista (%d láminas)" % len(sheets))
         index = 0
+        last_score = None
+        stagnant = 0
         while not self.stop_event.is_set():
             if self.pause_event.is_set():
                 time.sleep(0.2)
@@ -164,9 +166,21 @@ class DynamoSystem:
             self._notify("Ciclo terminado", score=float(self.status.get("score", 0)),
                          details_passed=passed, details_total=total)
             self.status["technique"] = "ciclo_calibracion"
+            score = float(self.status.get("score", 0))
             if total and passed >= total:
                 self.status["ok"] = True
                 break
+            if last_score is not None and score <= last_score + 1e-6:
+                stagnant += 1
+            else:
+                stagnant = 0
+            last_score = score
+            if stagnant >= 2:
+                self.status["stopped"] = True
+                self._notify("Sin mejora tras 2 ciclos; detenido con diagnóstico")
+                break
+            if self._apply_axis_proposal(self.status.get("axis_proposal")):
+                self._notify("Propuesta de eje aplicada; reprocesando")
             if self.stop_event.is_set():
                 break
             time.sleep(0.5)
@@ -187,6 +201,10 @@ class DynamoSystem:
             return self.status
         self._notify("Convirtiendo láminas de referencia a DXF…")
         self._ensure_reference_dxfs()
+        if not list(self.reference_dir.rglob("C-30*.dxf")):
+            self.status["calibration_error"] = "no se generaron DXF de referencia"
+            self._notify("Error: no se generaron los DXF de referencia")
+            return self.status
         self._notify("Procesando secciones y estrategias…")
         report = process.run_process(self.reference_dir, mesh, axis, out)
         self._notify("Calculando propuesta de eje…")
@@ -233,6 +251,22 @@ class DynamoSystem:
             subprocess.run([str(accore), "/i", str(dwg), "/s", str(script)],
                            capture_output=True)
             script.unlink(missing_ok=True)
+
+    def _apply_axis_proposal(self, proposal_path: object) -> bool:
+        """Use the axis proposal as the axis of the next reprocess."""
+        if proposal_path is None:
+            return False
+        path = Path(str(proposal_path))
+        if not path.exists():
+            return False
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        points = data.get("points")
+        axes = list(self.root.rglob("eje_suave_axis.json"))
+        if not points or not axes:
+            return False
+        axes[0].write_text(json.dumps({"method": "recalibrado",
+                                       "points": points}), encoding="utf-8")
+        return True
 
     # --------------------------------------------------------------- controls
     def pause(self) -> None:
