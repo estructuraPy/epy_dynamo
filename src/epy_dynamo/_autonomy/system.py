@@ -229,6 +229,9 @@ class DynamoSystem:
             if advice:
                 self.status["agent_advice"] = advice
                 self._apply_special_advice(report, advice)
+                (out / "detalles" / "evaluation_scoped.json").write_text(
+                    json.dumps(report, indent=1, ensure_ascii=False),
+                    encoding="utf-8")
                 self._notify("Agente: casos especiales identificados y aplicados")
         except Exception as exc:  # noqa: BLE001 - el agente es opcional
             self.status["agent_advice_error"] = f"{type(exc).__name__}: {exc}"

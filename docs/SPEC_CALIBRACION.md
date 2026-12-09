@@ -40,7 +40,7 @@ juzgadas **por sección** (no por promedio).
 | Test | Resultado |
 |---|---|
 | V1 | OK (evaluation, surface, axis, estado, kepy) |
-| V2 | **14/27** — abierto: C-301 r2/r3, C-302 r1/r5, C-303 r0/r1/r3/r4, C-304 r2/r4, C-305 r0/r2/r3 |
+| V2 | **12/18 (Paseo, scoped)** — abierto: C-301 r2 (132), C-302 r1 (110), C-302 r5 (39), C-303 r3 (146), C-305 r0 (305), C-305 r2 (180); 9 secciones fuera de Paseo (Civil/eje secundario) |
 | V3 | OK (eje 305.22 m; sin estaciones fuera de rango) |
 | V4 | OK (advice del agente aplicado, sin error) |
 | V5 | OK (RVT idéntico; `eje_suave_axis.json.bak` presente) |
