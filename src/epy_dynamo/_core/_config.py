@@ -246,12 +246,34 @@ class CalibrationConfig:
 
 
 @dataclass
+class DynamoConfig:
+    """Conexion con Autodesk Dynamo (grafos y runner)."""
+
+    exe: str = ""
+    graphs: str = "stages"
+    headless: bool = True
+    player: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> DynamoConfig:
+        """Build the Dynamo settings from a mapping."""
+        data = data or {}
+        return cls(
+            exe=str(data.get("exe", "")),
+            graphs=str(data.get("graphs", "stages")),
+            headless=bool(data.get("headless", True)),
+            player=bool(data.get("player", False)),
+        )
+
+
+@dataclass
 class PipelineConfig:
     """One pipeline document."""
 
     project: ProjectConfig = field(default_factory=ProjectConfig)
     revit: RevitConfig = field(default_factory=RevitConfig)
     civil3d: CivilConfig = field(default_factory=CivilConfig)
+    dynamo: DynamoConfig = field(default_factory=DynamoConfig)
     axis: AxisConfig = field(default_factory=AxisConfig)
     stages: StagesConfig = field(default_factory=StagesConfig)
     calibration: CalibrationConfig = field(default_factory=CalibrationConfig)
@@ -273,6 +295,7 @@ class PipelineConfig:
             project=ProjectConfig.from_dict(document.get("project")),
             revit=RevitConfig.from_dict(document.get("revit")),
             civil3d=CivilConfig.from_dict(document.get("civil3d")),
+            dynamo=DynamoConfig.from_dict(document.get("dynamo")),
             axis=AxisConfig.from_dict(document.get("axis")),
             stages=StagesConfig.from_dict(document.get("stages")),
             calibration=CalibrationConfig.from_dict(
@@ -365,6 +388,12 @@ class PipelineConfig:
                 "sample_interval": self.civil3d.sample_interval,
                 "swath_left": self.civil3d.swath_left,
                 "swath_right": self.civil3d.swath_right,
+            },
+            "dynamo": {
+                "exe": self.dynamo.exe,
+                "graphs": self.dynamo.graphs,
+                "headless": self.dynamo.headless,
+                "player": self.dynamo.player,
             },
             "axis": {
                 "material": self.axis.material,

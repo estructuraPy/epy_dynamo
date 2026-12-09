@@ -21,6 +21,7 @@ dependencies = [
     "PySide6>=6.6",
     "numpy>=1.24",
     "scipy>=1.10",
+    "ezdxf>=1.0",
 ]
 
 [project.urls]

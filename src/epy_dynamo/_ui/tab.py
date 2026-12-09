@@ -44,6 +44,7 @@ from epy_dynamo._core import _i18n as i18n
 from epy_dynamo._core._config import (
     AxisConfig,
     CivilConfig,
+    DynamoConfig,
     PipelineConfig,
     ProjectConfig,
     RevitConfig,
@@ -304,6 +305,24 @@ class PipelineTab(QWidget):
         civil.addRow(i18n.tr("Left swath"), self.swath_left)
         civil.addRow(i18n.tr("Right swath"), self.swath_right)
         layout.addWidget(self._group(i18n.tr("Civil 3D 2027"), civil, "civil"))
+        dynamo = QFormLayout()
+        self.dynamo_exe = _line()
+        self.dynamo_graphs = _line()
+        self.dynamo_headless = QCheckBox(i18n.tr("Headless (sin interfaz)"))
+        self.dynamo_player = QCheckBox(i18n.tr("Dynamo Player (Revit)"))
+        dynamo.addRow(
+            i18n.tr("Dynamo executable"),
+            self._with_browse(self.dynamo_exe, "file"),
+        )
+        dynamo.addRow(
+            i18n.tr("Graphs folder"),
+            self._with_browse(self.dynamo_graphs, "dir"),
+        )
+        dynamo.addRow("", self.dynamo_headless)
+        dynamo.addRow("", self.dynamo_player)
+        layout.addWidget(
+            self._group(i18n.tr("Dynamo (Autodesk)"), dynamo, "dynamo")
+        )
 
         axis = QFormLayout()
         self.axis_material = _line()
@@ -513,6 +532,10 @@ class PipelineTab(QWidget):
         self.sample_interval.setValue(config.civil3d.sample_interval)
         self.swath_left.setValue(config.civil3d.swath_left)
         self.swath_right.setValue(config.civil3d.swath_right)
+        self.dynamo_exe.setText(config.dynamo.exe)
+        self.dynamo_graphs.setText(config.dynamo.graphs)
+        self.dynamo_headless.setChecked(config.dynamo.headless)
+        self.dynamo_player.setChecked(config.dynamo.player)
         self.axis_material.setText(config.axis.material)
         index = self.axis_method.findData(config.axis.method)
         self.axis_method.setCurrentIndex(max(index, 0))
@@ -554,6 +577,12 @@ class PipelineTab(QWidget):
             sample_interval=self.sample_interval.value(),
             swath_left=self.swath_left.value(),
             swath_right=self.swath_right.value(),
+        )
+        config.dynamo = DynamoConfig(
+            exe=self.dynamo_exe.text().strip(),
+            graphs=self.dynamo_graphs.text().strip(),
+            headless=self.dynamo_headless.isChecked(),
+            player=self.dynamo_player.isChecked(),
         )
         config.axis = AxisConfig(
             material=self.axis_material.text().strip(),

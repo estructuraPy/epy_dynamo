@@ -58,6 +58,12 @@
     "topo_layer": "C-TOPO-____-OTLN",
     "axis_handle": ""
   },
+  "dynamo": {
+    "exe": "",
+    "graphs": "stages",
+    "headless": true,
+    "player": false
+  },
   "axis": {
     "material": "AdoquÃ­n A1",
     "method": "medial_axis",
