@@ -1,4 +1,4 @@
-{
+﻿{
   "config_id": "pipeline",
   "version": "1.0.0",
   "description": "Revit 2026 to Civil 3D 2027: export 3D views to DWG, build TIN surfaces, derive the vehicular axis and sample sections.",
@@ -65,7 +65,7 @@
     "player": false
   },
   "axis": {
-    "material": "AdoquÃ­n A1",
+    "material": "AdoquÃƒÂ­n A1",
     "method": "medial_axis",
     "smooth": 3,
     "simplify": 0.05,
@@ -87,7 +87,7 @@
   },
   "autonomy": {
     "provider": "deepseek",
-    "model": "deepseek-v4-pro",
+    "model": "deepseek-v4-flash",
     "goal_per_detail": 0.9,
     "image_scope": "element+section",
     "techniques": [

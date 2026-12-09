@@ -101,7 +101,7 @@ class DynamoSystem:
 
             autonomy = self.config.get("autonomy", {})
             provider = autonomy.get("provider", "deepseek")
-            model = autonomy.get("model", "deepseek-v4-pro")
+            model = autonomy.get("model", "deepseek-v4-flash")
             self.agent = epy_agent.Agent(
                 epy_agent.chat_completion(provider, model))
             for name in self.techniques:
