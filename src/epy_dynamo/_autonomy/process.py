@@ -416,6 +416,7 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
             xs = section["offsets"][order]
             zs_ref = ref[order]
             good = np.isfinite(zs_ref)
+            ref_crown = detect(xs[good], zs_ref[good])["crown"]
             samples_ref = {}
             for reverse in (False, True):
                 sample = query if not reverse else -query
@@ -428,6 +429,8 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                     blocks.append((kaxis, "INT-%d" % kaxis, profiles))
                 for kaxis, label, profiles in blocks:
                     for station, (offsets, zs) in profiles.items():
+                        if abs(detect(offsets, zs)["crown"] - ref_crown) > 0.10:
+                            continue
                         for reverse in (False, True):
                             reference = samples_ref[reverse]
                             for shift in np.arange(-0.6, 0.6001, 0.1):
