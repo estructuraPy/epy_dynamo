@@ -1,4 +1,4 @@
-"""Sistema autonomo de epy_dynamo: RVT + ZIP + PDF -> todo el proceso.
+﻿"""Sistema autonomo de epy_dynamo: RVT + ZIP + PDF -> todo el proceso.
 
 La app recibe tres entradas (modelo Revit, ZIP de planos, PDF) y ejecuta el
 proceso completo: extraer la referencia, derivar el eje, trazar con formas
@@ -63,7 +63,7 @@ class DynamoSystem:
         autonomy = self.config.get("autonomy", {})
         self.goal = float(autonomy.get("goal_per_detail", 0.9))
         self.techniques = list(autonomy.get("techniques", []))
-        self.reference_dir = self.root / "reference"
+        self.reference_dir = self.root / "60_Dibujo" / "referencia"
         self.agent = None
         self._build_agent()
 
@@ -164,10 +164,10 @@ class DynamoSystem:
         estrategias, evaluacion y recalibracion). No usa scripts del caso."""
         from epy_dynamo._autonomy import process
 
-        out = self.root / "stages" / "05_secciones" / "out"
-        mesh = out / "source_all.json"
-        axis = out / "eje_suave_axis.json"
-        if not mesh.exists() or not axis.exists():
+        out = self.root / "60_Dibujo"
+        mesh = next(iter(self.root.rglob("source_all.json")), None)
+        axis = next(iter(self.root.rglob("eje_suave_axis.json")), None)
+        if mesh is None or axis is None:
             self.status.update({"calibration_error":
                                 "faltan la malla 3D y el eje del motor"})
             return self.status
