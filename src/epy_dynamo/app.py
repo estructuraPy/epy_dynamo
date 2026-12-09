@@ -111,14 +111,18 @@ class DynamoWindow(QMainWindow):
         self.toolbar.addAction(self.autonomy_action)
 
     def _open_autonomy(self) -> None:
-        """Open the autonomous calibration panel (DeepSeek)."""
+        """Open the autonomous calibration panel for the current project.
+
+        The ``.epyson`` is an internal document: it is taken from the active
+        tab, never picked from a file dialog.
+        """
         from epy_dynamo._ui.autonomy import AutonomyDock
 
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Pipeline epyson", "", "*.epyson")
-        if not path:
+        tab = self.tabs.currentWidget()
+        config = getattr(tab, "config", None)
+        if config is None:
             return
-        dock = AutonomyDock(path, self)
+        dock = AutonomyDock(config.config_path, self)
         self.addDockWidget(Qt.RightDockWidgetArea, dock)
         dock.show()
 
