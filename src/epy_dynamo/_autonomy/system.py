@@ -257,7 +257,10 @@ class DynamoSystem:
                    if value.get("within2cm", 0.0) < self.goal}
             if low:
                 failed.append({"sheet": row.get("sheet"),
-                               "station": round(float(row.get("station", 0.0)), 1),
+                               "axis": row.get("axis"),
+                               "station": round(float(row.get(
+                                   "ref_station") or row.get(
+                                   "axis_station", row.get("station", 0.0))), 1),
                                "strategy": row.get("strategy"),
                                "low": low})
         if not failed:
@@ -279,7 +282,7 @@ class DynamoSystem:
         reply = epy_agent.complete(
             agent.get("provider", "deepseek"),
             agent.get("model", "deepseek-v4-flash"),
-            system, user, max_tokens=6000)
+            system, user, max_tokens=8000)
         text = reply if isinstance(reply, str) else getattr(reply, "content", "")
         first, last = text.find("{"), text.rfind("}")
         if first < 0 or last <= first:
@@ -298,7 +301,8 @@ class DynamoSystem:
         for row in report.get("sections", []):
             in_sheets = not sheets or row.get("sheet") in sheets
             in_stations = not stations or any(
-                abs(float(row.get("station", 0.0)) - value) <= 1.5
+                abs(float(row.get("ref_station") or row.get(
+                    "axis_station", row.get("station", 0.0))) - value) <= 1.5
                 for value in stations)
             if (sheets or stations) and in_sheets and in_stations:
                 row["scope"] = "especial"
