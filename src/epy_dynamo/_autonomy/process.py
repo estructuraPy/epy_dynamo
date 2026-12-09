@@ -388,7 +388,7 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                         good = np.isfinite(zs_ref)
                         reference = np.interp(sample, xs[good], zs_ref[good],
                                               left=np.nan, right=np.nan)
-                        for shift in np.arange(-0.6, 0.6001, 0.2):
+                        for shift in np.arange(-0.6, 0.6001, 0.1):
                             q = query - shift
                             if reverse:
                                 q = -q
