@@ -232,6 +232,11 @@ class DynamoSystem:
                 (out / "detalles" / "evaluation_scoped.json").write_text(
                     json.dumps(report, indent=1, ensure_ascii=False),
                     encoding="utf-8")
+                drawing = process.write_sections_dxf(
+                    self.reference_dir,
+                    out / "detalles" / "evaluation_scoped.json", out)
+                if drawing is not None:
+                    self.status["sections_drawing"] = str(drawing)
                 self._notify("Agente: casos especiales identificados y aplicados")
         except Exception as exc:  # noqa: BLE001 - el agente es opcional
             self.status["agent_advice_error"] = f"{type(exc).__name__}: {exc}"
