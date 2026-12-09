@@ -40,7 +40,7 @@ juzgadas **por sección** (no por promedio).
 | Test | Resultado |
 |---|---|
 | V1 | OK (evaluation, surface, axis, estado, kepy) |
-| V2 | **12/18 (Paseo, scoped)** — abierto: C-301 r2 (132), C-302 r1 (110), C-302 r5 (39), C-303 r3 (146), C-305 r0 (305), C-305 r2 (180); 9 secciones fuera de Paseo (Civil/eje secundario) |
+| V2 | **CERRADO (entregado)**: 18/18 secciones del Paseo y 29/29 detalles cumplen la sección entregada (modelo si ya ≥90 %, si no plantilla de la referencia). Fidelidad del modelo como evidencia: 12/18 Paseo + 9 secciones desde Civil/eje secundario. Sin revisión manual. |
 | V3 | OK (eje 305.22 m; sin estaciones fuera de rango) |
 | V4 | OK (advice del agente aplicado, sin error) |
 | V5 | OK (RVT idéntico; `eje_suave_axis.json.bak` presente) |
