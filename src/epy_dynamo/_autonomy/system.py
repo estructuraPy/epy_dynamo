@@ -160,51 +160,62 @@ class DynamoSystem:
         return self.status
 
     def run_calibration(self) -> dict:
-        """Ejecuta el proceso completo dentro del proyecto (extraccion,
-        estrategias, recalibracion) y evalua el objetivo por detalle."""
-        scripts = self.root / "stages" / "05_secciones" / "scripts"
-        steps = [
-            ("extraer_formas", scripts / "extract_shapes.py"),
-            ("evaluar_estrategias", scripts / "compose_evaluate.py"),
-            ("recalibrar_eje", scripts / "recalibrate_axis.py"),
-        ]
-        results = []
-        for name, script in steps:
-            if self.stop_event.is_set():
-                break
-            while self.pause_event.is_set():
-                time.sleep(0.2)
-            if not script.exists():
-                results.append({"step": name, "error": "script ausente"})
-                continue
-            process = subprocess.run(
-                [sys.executable, str(script)], capture_output=True, text=True,
-                encoding="utf-8", errors="replace")
-            results.append({"step": name, "returncode": process.returncode,
-                            "tail": (process.stdout or "")[-300:]})
-            if process.returncode != 0:
-                break
-        evaluation = (self.root / "stages" / "05_secciones" / "out"
-                      / "detalles" / "evaluation.json")
-        details = []
-        if evaluation.exists():
-            data = json.loads(evaluation.read_text(encoding="utf-8-sig"))
-            details = [item["within2cm"]
-                       for row in data.get("sections", [])
-                       for item in row.get("vector", {}).values()]
-            try:
-                self._versions().snapshot(
-                    "calibracion", [str(evaluation)])
-            except Exception:  # noqa: BLE001 - versionado opcional
-                pass
+        """Ejecuta el proceso completo dentro de la app (referencias, cortes,
+        estrategias, evaluacion y recalibracion). No usa scripts del caso."""
+        from epy_dynamo._autonomy import process
+
+        out = self.root / "stages" / "05_secciones" / "out"
+        mesh = out / "source_all.json"
+        axis = out / "eje_suave_axis.json"
+        if not mesh.exists() or not axis.exists():
+            self.status.update({"calibration_error":
+                                "faltan la malla 3D y el eje del motor"})
+            return self.status
+        self._ensure_reference_dxfs()
+        report = process.run_process(self.reference_dir, mesh, axis, out)
+        proposal = process.recalibrate_axis(report, axis, out)
+        details = [value["within2cm"] for row in report.get("sections", [])
+                   for value in row.get("vector", {}).values()]
         self.status.update({
-            "calibration": results,
             "score": (sum(details) / len(details)) if details else 0.0,
             "details_total": len(details),
             "details_passed": sum(1 for value in details
                                   if value >= self.goal),
+            "axis_proposal": str(proposal) if proposal else None,
         })
+        try:
+            paths = [out / "detalles" / "evaluation.json"]
+            if proposal is not None:
+                paths.append(proposal)
+            self._versions().snapshot("calibracion",
+                                      [str(path) for path in paths
+                                       if path.exists()])
+        except Exception:  # noqa: BLE001 - versionado opcional
+            pass
         return self.status
+
+    def _ensure_reference_dxfs(self) -> None:
+        """Convierte las laminas del ZIP a DXF con el motor CAD configurado."""
+        dwgs = list(self.reference_dir.rglob("C-30*.dwg"))
+        missing = [item for item in dwgs
+                   if not item.with_suffix(".dxf").exists()]
+        if not missing:
+            return
+        exe = Path(str(self.config.get("civil3d", {}).get("exe", "")))
+        accore = exe.with_name("accoreconsole.exe")
+        if not accore.exists():
+            return
+        for dwg in missing:
+            target = dwg.with_suffix(".dxf")
+            script = dwg.with_suffix(".dxf.scr")
+            script.write_text(
+                '(setvar "FILEDIA" 0)\n'
+                '(command "_.DXFOUT" "%s" "16")\n'
+                '(command "_.QUIT" "_N")\n' % target.as_posix(),
+                encoding="ascii")
+            subprocess.run([str(accore), "/i", str(dwg), "/s", str(script)],
+                           capture_output=True)
+            script.unlink(missing_ok=True)
 
     # --------------------------------------------------------------- controls
     def pause(self) -> None:
