@@ -190,6 +190,7 @@ class DynamoSystem:
             stop_reason = "user"
         self.status["stop_reason"] = stop_reason
         self.status["stopped"] = stop_reason in ("stagnation", "user")
+        self._write_state()
         return self.status
 
     def run_calibration(self) -> dict:
@@ -246,6 +247,13 @@ class DynamoSystem:
                                        if path.exists()])
         except Exception:  # noqa: BLE001 - versionado opcional
             pass
+        self.status.setdefault("history", []).append({
+            "cycle": len(self.status["history"]) + 1,
+            "score": self.status.get("score"),
+            "details_total": self.status.get("details_total"),
+            "details_passed": self.status.get("details_passed"),
+        })
+        self._write_state()
         return self.status
 
     def _advise_special_cases(self, report: dict):
@@ -314,6 +322,17 @@ class DynamoSystem:
         report["details_total"] = len(paseo)
         report["details_passed"] = sum(1 for value in paseo if value >= 0.9)
         return True
+
+    def _write_state(self) -> None:
+        """Persist the autonomous state for review."""
+        try:
+            target = self.root / "60_Dibujo" / "estado_autonomia.json"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(
+                json.dumps(self.status, indent=2, ensure_ascii=False,
+                           default=str), encoding="utf-8")
+        except Exception:  # noqa: BLE001 - state is best effort
+            pass
 
     def _ensure_reference_dxfs(self) -> None:
         """Convert the ZIP sheets to DXF with the configured CAD engine."""
