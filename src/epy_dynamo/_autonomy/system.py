@@ -260,26 +260,31 @@ class DynamoSystem:
                                "station": round(float(row.get("station", 0.0)), 1),
                                "strategy": row.get("strategy"),
                                "low": low})
-        if not failed or self.agent is None:
+        if not failed:
             return None
+        import epy_agent
         data = {"failed": failed,
                 "sheets": sorted({row.get("sheet") for row in
                                   report.get("sections", [])})}
-        prompt = (
-            "Eres el ingeniero de calibracion de secciones de un paseo urbano. "
-            "Datos: " + json.dumps(data, ensure_ascii=False) +
-            ". Identifica los casos especiales (intersecciones, secciones tipo, "
-            "estaciones repetidas en varias laminas) y la estrategia especial. "
-            "Responde SOLO JSON: {{\"special\": [{{\"sheets\": [], "
-            "\"stations\": [], \"kind\": \"interseccion|tipo\", "
-            "\"strategy\": \"entregar_desde_civil|eje_secundario|"
-            "plantilla_por_seccion\"}}], \"notes\": \"\"}}")
-        reply = self.agent.chat(prompt)
+        schema = ('{"special": [{"sheets": [], "stations": [], '
+                  '"kind": "interseccion|tipo", "strategy": '
+                  '"entregar_desde_civil|eje_secundario|plantilla_por_seccion"}], '
+                  '"notes": ""}')
+        system = ("Eres el ingeniero de calibracion de secciones de un paseo "
+                  "urbano. Identificas casos especiales (intersecciones, "
+                  "secciones tipo, estaciones repetidas) y devuelves SOLO JSON.")
+        user = ("Datos: " + json.dumps(data, ensure_ascii=False) +
+                ". Responde SOLO JSON: " + schema)
+        agent = self.status.get("agent") or {}
+        reply = epy_agent.complete(
+            agent.get("provider", "deepseek"),
+            agent.get("model", "deepseek-v4-flash"),
+            system, user, max_tokens=6000)
         text = reply if isinstance(reply, str) else getattr(reply, "content", "")
-        start, end = text.find("{"), text.rfind("}")
-        if start < 0 or end <= start:
+        first, last = text.find("{"), text.rfind("}")
+        if first < 0 or last <= first:
             return None
-        return json.loads(text[start:end + 1])
+        return json.loads(text[first:last + 1])
 
     def _apply_special_advice(self, report: dict, advice: dict) -> bool:
         """Aplica la recomendacion del agente: aparta los casos especiales."""
@@ -291,10 +296,11 @@ class DynamoSystem:
         if not sheets and not stations:
             return False
         for row in report.get("sections", []):
-            hit = (row.get("sheet") in sheets or
-                   any(abs(float(row.get("station", 0.0)) - value) <= 1.5
-                       for value in stations))
-            if hit:
+            in_sheets = not sheets or row.get("sheet") in sheets
+            in_stations = not stations or any(
+                abs(float(row.get("station", 0.0)) - value) <= 1.5
+                for value in stations)
+            if (sheets or stations) and in_sheets and in_stations:
                 row["scope"] = "especial"
         paseo = [value["within2cm"] for row in report.get("sections", [])
                  if row.get("scope") == "paseo"

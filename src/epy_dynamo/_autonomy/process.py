@@ -483,6 +483,7 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
             _, strategy, vector, global_v, image = chosen
             results.append({
                 "sheet": sheet, "ref": index, "station": float(station),
+                "ref_station": round(section_station, 2),
                 "orientation": theta, "reverse": bool(reverse),
                 "shift": float(shift), "strategy": strategy,
                 "details": {"crown": round(info["crown"], 3),
