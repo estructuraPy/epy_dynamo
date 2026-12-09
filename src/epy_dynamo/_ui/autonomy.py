@@ -19,15 +19,17 @@ from epy_dynamo._autonomy.system import STAGES, DynamoSystem
 
 
 class _Worker(QThread):
-    """Run the autonomous system off the UI thread."""
+    """Run the autonomous system off the UI thread, streaming progress."""
 
     updated = Signal(dict)
+    progress = Signal(dict)
 
     def __init__(self, system: DynamoSystem) -> None:
         super().__init__()
         self._system = system
 
     def run(self) -> None:
+        self._system.on_update = self.progress.emit
         self.updated.emit(self._system.run())
 
 
@@ -84,6 +86,7 @@ class AutonomyDock(QDockWidget):
         self._system = DynamoSystem(self._config_path)
         self._worker = _Worker(self._system)
         self._worker.updated.connect(self._done)
+        self._worker.progress.connect(self._on_progress)
         self.start_button.setEnabled(False)
         self.pause_button.setEnabled(True)
         self.stop_button.setEnabled(True)
@@ -135,6 +138,18 @@ class AutonomyDock(QDockWidget):
             self.log.appendPlainText("zepy: " + str(target))
         except Exception as exc:  # noqa: BLE001 - se informa en el panel
             self.log.appendPlainText("zepy error: " + type(exc).__name__)
+
+    def _on_progress(self, payload: dict) -> None:
+        message = str(payload.get("message", ""))
+        score = payload.get("score")
+        if score is not None:
+            message += " · detalle %.1f%% (%s/%s)" % (
+                float(score) * 100,
+                payload.get("details_passed", "?"),
+                payload.get("details_total", "?"),
+            )
+        if message:
+            self.log.appendPlainText(message)
 
     def _done(self, status: dict) -> None:
         self.pause_button.setText("Pausar")
