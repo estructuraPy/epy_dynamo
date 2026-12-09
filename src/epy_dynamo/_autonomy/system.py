@@ -155,6 +155,7 @@ class DynamoSystem:
         index = 0
         last_score = None
         stagnant = 0
+        stop_reason = None
         while not self.stop_event.is_set():
             if self.pause_event.is_set():
                 time.sleep(0.2)
@@ -169,6 +170,7 @@ class DynamoSystem:
             score = float(self.status.get("score", 0))
             if total and passed >= total:
                 self.status["ok"] = True
+                stop_reason = "goal"
                 break
             if last_score is not None and score <= last_score + 1e-6:
                 stagnant += 1
@@ -176,7 +178,7 @@ class DynamoSystem:
                 stagnant = 0
             last_score = score
             if stagnant >= 2:
-                self.status["stopped"] = True
+                stop_reason = "stagnation"
                 self._notify("Sin mejora tras 2 ciclos; detenido con diagnóstico")
                 break
             if self._apply_axis_proposal(self.status.get("axis_proposal")):
@@ -184,7 +186,10 @@ class DynamoSystem:
             if self.stop_event.is_set():
                 break
             time.sleep(0.5)
-        self.status["stopped"] = self.stop_event.is_set()
+        if self.stop_event.is_set():
+            stop_reason = "user"
+        self.status["stop_reason"] = stop_reason
+        self.status["stopped"] = stop_reason in ("stagnation", "user")
         return self.status
 
     def run_calibration(self) -> dict:
