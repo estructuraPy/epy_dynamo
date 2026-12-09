@@ -193,6 +193,23 @@ def detect(offsets, zs):
     return {"crown": crown, "left": left, "right": right, "steps": len(steps)}
 
 
+def _outer_steps(offsets, zs, lo=4.6, hi=7.2):
+    """Outermost curb steps of the Toposolid bordillos (|offset| 4.6-7.2)."""
+    offsets = np.asarray(offsets, float)
+    zs = np.asarray(zs, float)
+    steps = []
+    for index in range(1, len(offsets)):
+        delta = offsets[index] - offsets[index - 1]
+        if delta <= 1e-9:
+            continue
+        dz = zs[index] - zs[index - 1]
+        if abs(dz) >= 0.04 and abs(dz / delta) >= 0.08:
+            steps.append(float(offsets[index]))
+    left = min((s for s in steps if -hi <= s <= -lo), default=None)
+    right = max((s for s in steps if lo <= s <= hi), default=None)
+    return left, right
+
+
 def canonical_calzada(sections):
     """Typical roadway between the nearest curbs (normalized)."""
     profiles, widths = [], []
@@ -390,6 +407,12 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                 continue
             _score, theta, station, reverse, shift, offsets, zs = best
             info = detect(offsets, zs)
+            order_ref = np.argsort(section["offsets"])
+            xs_ref = section["offsets"][order_ref]
+            zs_all = ref[order_ref]
+            good_ref = np.isfinite(zs_all)
+            info_ref = (detect(xs_ref[good_ref], zs_all[good_ref])
+                        if good_ref.any() else info)
             q = query - shift
             if reverse:
                 q = -q
@@ -404,13 +427,17 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
             chosen = None
             for name, profile in candidates.items():
                 valid = np.isfinite(reference) & np.isfinite(profile)
-                zones = {"calzada": (-2.0, 2.0)}
-                if info["left"]:
-                    zones["bordillo_izq"] = (info["left"][0] - 0.8,
-                                             info["left"][0] + 0.8)
-                if info["right"]:
-                    zones["bordillo_der"] = (info["right"][0] - 0.8,
-                                             info["right"][0] + 0.8)
+                if info_ref["left"] and info_ref["right"]:
+                    zones = {"calzada": (info_ref["left"][0],
+                                         info_ref["right"][0])}
+                else:
+                    zones = {"calzada": (-2.0, 2.0)}
+                out_l, out_r = _outer_steps(xs_ref[good_ref],
+                                            zs_all[good_ref])
+                if out_l is not None:
+                    zones["bordillo_izq"] = (out_l - 0.8, out_l + 0.8)
+                if out_r is not None:
+                    zones["bordillo_der"] = (out_r - 0.8, out_r + 0.8)
                 vector = {key: value for key, (lo, hi) in zones.items()
                           if (value := _within(query, reference, profile,
                                                valid, lo, hi)) is not None}
