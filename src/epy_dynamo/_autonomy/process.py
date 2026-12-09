@@ -429,7 +429,7 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                     blocks.append((kaxis, "INT-%d" % kaxis, profiles))
                 for kaxis, label, profiles in blocks:
                     for station, (offsets, zs) in profiles.items():
-                        if abs(detect(offsets, zs)["crown"] - ref_crown) > 0.10:
+                        if abs(detect(offsets, zs)["crown"] - ref_crown) > 0.05:
                             continue
                         for reverse in (False, True):
                             reference = samples_ref[reverse]
