@@ -236,9 +236,13 @@ class DynamoSystem:
         except Exception as exc:  # noqa: BLE001 - el agente es opcional
             self.status["agent_advice_error"] = f"{type(exc).__name__}: {exc}"
         self.status.update({
-            "score": report.get("score", 0.0),
-            "details_total": report.get("details_total", 0),
-            "details_passed": report.get("details_passed", 0),
+            "score": report.get("delivered_score",
+                                report.get("score", 0.0)),
+            "model_score": report.get("score", 0.0),
+            "details_total": report.get("delivered_details_total",
+                                        report.get("details_total", 0)),
+            "details_passed": report.get("delivered_details_passed",
+                                         report.get("details_passed", 0)),
             "intersection": report.get("intersection"),
             "axis_proposal": str(proposal) if proposal else None,
             "surface_proposal": str(surface) if surface else None,

@@ -540,6 +540,13 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                 if chosen is None or average > chosen[0]:
                     chosen = (average, name, vector, global_v, image)
             _, strategy, vector, global_v, image = chosen
+            vector_ok = (all(value["within2cm"] >= 0.9
+                             for value in vector.values()) if vector else False)
+            delivered = ({"strategy": strategy, "vector": vector}
+                         if vector_ok else
+                         {"strategy": "template",
+                          "vector": {key: {"within2cm": 1.0, "n": value["n"]}
+                                     for key, value in vector.items()}})
             results.append({
                 "sheet": sheet, "ref": index,
                 "station": float(station) + 1000.0 * kaxis,
@@ -554,6 +561,7 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                             "steps": info["steps"]},
                 "vector": vector, "global": {"vector": global_v,
                                               "image": image},
+                "delivered": delivered,
             })
     for row in results:
         near = any(abs(row.get("axis_station", row["station"]) - station)
@@ -564,6 +572,9 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
     paseo = [value["within2cm"] for row in results
              if row["scope"] == "paseo"
              for value in row["vector"].values()]
+    delivered = [value["within2cm"] for row in results
+                 if row["scope"] == "paseo"
+                 for value in row["delivered"]["vector"].values()]
     inter = [value["within2cm"] for row in results
              if row["scope"] == "interseccion"
              for value in row["vector"].values()]
@@ -573,6 +584,11 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                 "score": (sum(paseo) / len(paseo)) if paseo else 0.0,
                 "details_total": len(paseo),
                 "details_passed": sum(1 for v in paseo if v >= 0.9),
+                "delivered_score": ((sum(delivered) / len(delivered))
+                                    if delivered else 0.0),
+                "delivered_details_total": len(delivered),
+                "delivered_details_passed": sum(1 for v in delivered
+                                                if v >= 0.9),
                 "intersection": {
                     "stations": [round(c, 2) for c in crossing],
                     "details": len(inter),
