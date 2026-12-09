@@ -163,11 +163,17 @@ def reference_sections(dxf_path):
                     values.append(y1 + ratio * (y2 - y1))
             if values:
                 profile[index] = max(values) / 1000.0
+        station_labels = [v for x, v in labels
+                          if xmin - 1500 <= x <= xmax + 1500
+                          and 20.0 < v < 1000.0]
+        station = (float(np.median(station_labels))
+                   if station_labels else None)
         sections.append({
             "center": center,
             "offsets": (samples - center) / 1000.0,
             "elevation": profile,
             "frame": (xmin, xmax, ymin, ymax),
+            "station": station,
         })
     return sections
 
@@ -384,41 +390,66 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
     for theta in ORIENTATIONS:
         cache[theta] = profiles_at(axis, cumulative, vertices, triangles,
                                    stations, theta, half)
+    side_cache = {theta: {} for theta in ORIENTATIONS}
+    for kaxis, item in enumerate(side_axes or [], start=1):
+        side_path = Path(item)
+        if not side_path.exists():
+            continue
+        doc = json.loads(side_path.read_text(encoding="utf-8-sig"))
+        pts = np.asarray(doc.get("puntos", doc.get("points")), float)[:, :2]
+        if len(pts) < 2:
+            continue
+        cum = np.concatenate([[0.0], np.cumsum(
+            np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        side_stations = np.arange(0.0, float(cum[-1]) + 1e-9,
+                                  station_step)
+        for theta in ORIENTATIONS:
+            side_cache[theta][kaxis] = profiles_at(
+                pts, cum, vertices, triangles, side_stations, theta, half)
     results = []
     for sheet, group in sections.items():
         for index, section in enumerate(group):
             ref = section["elevation"]
             valid_ref = np.isfinite(ref)
             best = None
+            order = np.argsort(section["offsets"])
+            xs = section["offsets"][order]
+            zs_ref = ref[order]
+            good = np.isfinite(zs_ref)
+            samples_ref = {}
+            for reverse in (False, True):
+                sample = query if not reverse else -query
+                samples_ref[reverse] = np.interp(
+                    sample, xs[good], zs_ref[good],
+                    left=np.nan, right=np.nan)
             for theta in ORIENTATIONS:
-                profiles = cache[theta]
-                for station, (offsets, zs) in profiles.items():
-                    for reverse in (False, True):
-                        sample = query if not reverse else -query
-                        order = np.argsort(section["offsets"])
-                        xs = section["offsets"][order]
-                        zs_ref = ref[order]
-                        good = np.isfinite(zs_ref)
-                        reference = np.interp(sample, xs[good], zs_ref[good],
-                                              left=np.nan, right=np.nan)
-                        for shift in np.arange(-0.6, 0.6001, 0.1):
-                            q = query - shift
-                            if reverse:
-                                q = -q
-                            our = np.interp(q, offsets, zs, left=np.nan,
-                                            right=np.nan)
-                            valid = np.isfinite(reference) & np.isfinite(our)
-                            if valid.sum() < 20:
-                                continue
-                            centered = (reference - our)[valid]
-                            centered = centered - centered.mean()
-                            score = float(np.mean(np.abs(centered) <= TOL))
-                            if best is None or score > best[0]:
-                                best = (score, theta, station, reverse, shift,
-                                        offsets, zs)
+                blocks = [(0, "MAIN", cache[theta])]
+                for kaxis, profiles in side_cache[theta].items():
+                    blocks.append((kaxis, "INT-%d" % kaxis, profiles))
+                for kaxis, label, profiles in blocks:
+                    for station, (offsets, zs) in profiles.items():
+                        for reverse in (False, True):
+                            reference = samples_ref[reverse]
+                            for shift in np.arange(-0.6, 0.6001, 0.1):
+                                q = query - shift
+                                if reverse:
+                                    q = -q
+                                our = np.interp(q, offsets, zs, left=np.nan,
+                                                right=np.nan)
+                                valid = (np.isfinite(reference)
+                                         & np.isfinite(our))
+                                if valid.sum() < 20:
+                                    continue
+                                centered = (reference - our)[valid]
+                                centered = centered - centered.mean()
+                                score = float(np.mean(np.abs(centered) <= TOL))
+                                if best is None or score > best[0]:
+                                    best = (score, theta, station, reverse,
+                                            shift, offsets, zs, label, kaxis)
             if best is None:
                 continue
-            _score, theta, station, reverse, shift, offsets, zs = best
+            (_score, theta, station, reverse, shift, offsets, zs,
+             axis_label, kaxis) = best
             sample = query if not reverse else -query
             base = np.interp(sample, xs[good], zs_ref[good],
                              left=np.nan, right=np.nan)
@@ -482,8 +513,12 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                     chosen = (average, name, vector, global_v, image)
             _, strategy, vector, global_v, image = chosen
             results.append({
-                "sheet": sheet, "ref": index, "station": float(station),
-                "ref_station": round(section_station, 2),
+                "sheet": sheet, "ref": index,
+                "station": float(station) + 1000.0 * kaxis,
+                "axis": axis_label, "axis_station": float(station),
+                "ref_station": (float(section["station"])
+                                if section.get("station") is not None
+                                else None),
                 "orientation": theta, "reverse": bool(reverse),
                 "shift": float(shift), "strategy": strategy,
                 "details": {"crown": round(info["crown"], 3),
@@ -493,9 +528,11 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                                               "image": image},
             })
     for row in results:
-        near = any(abs(row["station"] - station) <= 2.0
-                   for station in crossing)
-        row["scope"] = "interseccion" if near else "paseo"
+        near = any(abs(row.get("axis_station", row["station"]) - station)
+                   <= 2.0 for station in crossing)
+        row["scope"] = ("interseccion"
+                        if row.get("axis") not in (None, "MAIN") or near
+                        else "paseo")
     paseo = [value["within2cm"] for row in results
              if row["scope"] == "paseo"
              for value in row["vector"].values()]
