@@ -50,6 +50,8 @@ class ProjectConfig:
     root: str = ""
     source: str = ""
     model: str = ""
+    reference_zip: str = ""
+    reference_pdf: str = ""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> ProjectConfig:
@@ -60,6 +62,8 @@ class ProjectConfig:
             root=str(data.get("root", "")),
             source=str(data.get("source", "")),
             model=str(data.get("model", "")),
+            reference_zip=str(data.get("reference_zip", "")),
+            reference_pdf=str(data.get("reference_pdf", "")),
         )
 
 
@@ -357,6 +361,8 @@ class PipelineConfig:
                 "root": self.project.root,
                 "source": self.project.source,
                 "model": self.project.model,
+                "reference_zip": self.project.reference_zip,
+                "reference_pdf": self.project.reference_pdf,
             },
             "revit": {
                 "exe": self.revit.exe,

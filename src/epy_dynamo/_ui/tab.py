@@ -214,6 +214,8 @@ class PipelineTab(QWidget):
         self.project_root = _line()
         self.project_source = _line()
         self.project_model = _line()
+        self.reference_zip = _line()
+        self.reference_pdf = _line()
         form.addRow(i18n.tr("Project"), self.project_name)
         form.addRow(
             i18n.tr("Workspace"), self._with_browse(self.project_root, "dir")
@@ -225,6 +227,14 @@ class PipelineTab(QWidget):
         form.addRow(
             i18n.tr("Revit model"),
             self._with_browse(self.project_model, "file"),
+        )
+        form.addRow(
+            i18n.tr("Reference ZIP"),
+            self._with_browse(self.reference_zip, "file"),
+        )
+        form.addRow(
+            i18n.tr("Reference PDF"),
+            self._with_browse(self.reference_pdf, "file"),
         )
         layout.addWidget(self._group(i18n.tr("Project"), form, "project"))
 
@@ -498,6 +508,8 @@ class PipelineTab(QWidget):
         self.project_root.setText(config.project.root)
         self.project_source.setText(config.project.source)
         self.project_model.setText(config.project.model)
+        self.reference_zip.setText(config.project.reference_zip)
+        self.reference_pdf.setText(config.project.reference_pdf)
         self.revit_exe.setText(config.revit.exe)
         self.export_setup.setText(config.revit.export_setup)
         self.shared_coords.setChecked(config.revit.shared_coords)
@@ -556,6 +568,8 @@ class PipelineTab(QWidget):
             root=self.project_root.text().strip(),
             source=self.project_source.text().strip(),
             model=self.project_model.text().strip(),
+            reference_zip=self.reference_zip.text().strip(),
+            reference_pdf=self.reference_pdf.text().strip(),
         )
         config.revit = RevitConfig(
             exe=self.revit_exe.text().strip(),

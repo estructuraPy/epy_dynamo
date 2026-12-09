@@ -1,4 +1,4 @@
-﻿{
+{
   "config_id": "pipeline",
   "version": "1.0.0",
   "description": "Revit 2026 to Civil 3D 2027: export 3D views to DWG, build TIN surfaces, derive the vehicular axis and sample sections.",
