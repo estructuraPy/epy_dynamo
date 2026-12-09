@@ -30,7 +30,12 @@ class _Worker(QThread):
 
     def run(self) -> None:
         self._system.on_update = self.progress.emit
-        self.updated.emit(self._system.run())
+        try:
+            final = self._system.run()
+        except Exception as exc:  # noqa: BLE001 - la UI debe ver el error
+            self.progress.emit({"message": "Error del sistema: %s" % exc})
+            final = self._system.status
+        self.updated.emit(final)
 
 
 class AutonomyDock(QDockWidget):
