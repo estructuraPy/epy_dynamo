@@ -406,6 +406,24 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
             if best is None:
                 continue
             _score, theta, station, reverse, shift, offsets, zs = best
+            sample = query if not reverse else -query
+            base = np.interp(sample, xs[good], zs_ref[good],
+                             left=np.nan, right=np.nan)
+            for fine in np.arange(-0.1, 0.1001, 0.02):
+                s = shift + float(fine)
+                q = query - s
+                if reverse:
+                    q = -q
+                our_f = np.interp(q, offsets, zs, left=np.nan,
+                                  right=np.nan)
+                ok = np.isfinite(base) & np.isfinite(our_f)
+                if ok.sum() < 20:
+                    continue
+                res = np.abs((base - our_f)[ok])
+                res = res - res.mean()
+                sc = float(np.mean(np.abs(res) <= TOL))
+                if sc > _score:
+                    _score, shift = sc, s
             info = detect(offsets, zs)
             order_ref = np.argsort(section["offsets"])
             xs_ref = section["offsets"][order_ref]
