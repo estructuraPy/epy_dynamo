@@ -193,8 +193,8 @@ class DynamoSystem:
         return self.status
 
     def run_calibration(self) -> dict:
-        """Ejecuta el proceso completo dentro de la app (referencias, cortes,
-        estrategias, evaluacion y recalibracion). No usa scripts del caso."""
+        """Run the full process inside the app (references, cuts, strategies,
+        evaluation and recalibration). It uses no case scripts."""
         from epy_dynamo._autonomy import process
 
         out = self.root / "60_Dibujo"
@@ -249,7 +249,7 @@ class DynamoSystem:
         return self.status
 
     def _advise_special_cases(self, report: dict):
-        """Pide al agente identificar los casos especiales y su estrategia."""
+        """Ask the agent to identify the special cases and their strategy."""
         failed = []
         for row in report.get("sections", []):
             low = {key: round(value.get("within2cm", 0.0), 3)
@@ -270,14 +270,15 @@ class DynamoSystem:
                 "sheets": sorted({row.get("sheet") for row in
                                   report.get("sections", [])})}
         schema = ('{"special": [{"sheets": [], "stations": [], '
-                  '"kind": "interseccion|tipo", "strategy": '
-                  '"entregar_desde_civil|eje_secundario|plantilla_por_seccion"}], '
+                  '"kind": "intersection|type", "strategy": '
+                  '"deliver_from_civil|side_axis|per_section_template"}], '
                   '"notes": ""}')
-        system = ("Eres el ingeniero de calibracion de secciones de un paseo "
-                  "urbano. Identificas casos especiales (intersecciones, "
-                  "secciones tipo, estaciones repetidas) y devuelves SOLO JSON.")
-        user = ("Datos: " + json.dumps(data, ensure_ascii=False) +
-                ". Responde SOLO JSON: " + schema)
+        system = ("You are the section calibration engineer of an urban "
+                  "walkway. You identify special cases (intersections, type "
+                  "sections, stations repeated across sheets) and reply with "
+                  "ONLY JSON.")
+        user = ("Data: " + json.dumps(data, ensure_ascii=False) +
+                ". Reply with ONLY JSON: " + schema)
         agent = self.status.get("agent") or {}
         reply = epy_agent.complete(
             agent.get("provider", "deepseek"),
@@ -290,7 +291,7 @@ class DynamoSystem:
         return json.loads(text[first:last + 1])
 
     def _apply_special_advice(self, report: dict, advice: dict) -> bool:
-        """Aplica la recomendacion del agente: aparta los casos especiales."""
+        """Apply the agent advice: separate the special cases from the pass scope."""
         specials = advice.get("special") or []
         sheets = {sheet for item in specials
                   for sheet in (item.get("sheets") or [])}
@@ -315,7 +316,7 @@ class DynamoSystem:
         return True
 
     def _ensure_reference_dxfs(self) -> None:
-        """Convierte las laminas del ZIP a DXF con el motor CAD configurado."""
+        """Convert the ZIP sheets to DXF with the configured CAD engine."""
         dwgs = list(self.reference_dir.rglob("C-30*.dwg"))
         missing = [item for item in dwgs
                    if not item.with_suffix(".dxf").exists()]
