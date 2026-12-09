@@ -249,10 +249,12 @@ def _within(query, ref, our, valid, lo, hi):
     if count == 0:
         return None
     centered = (ref - our)[mask]
-    centered = centered - centered.mean()
+    offset = float(centered.mean())
+    centered = centered - offset
     return {"n": count,
             "within2cm": float(np.mean(np.abs(centered) <= TOL)),
-            "shape_cm": float(np.sqrt(np.mean(centered ** 2)) * 100.0)}
+            "shape_cm": float(np.sqrt(np.mean(centered ** 2)) * 100.0),
+            "offset_m": round(offset, 4)}
 
 
 def _line_mask(profile, og, zg, lo, hi):
@@ -339,6 +341,29 @@ def recalibrate_axis(evaluation, axis_path, out_dir):
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(payload, indent=1, ensure_ascii=False),
                       encoding="utf-8")
+    return target
+
+
+def recalibrate_surface(evaluation, out_dir):
+    """Non-destructive per-detail vertical surface correction proposal."""
+    rows = []
+    for item in evaluation.get("sections", []):
+        if item.get("scope") == "interseccion":
+            continue
+        corrections = {key: round(float(value.get("offset_m", 0.0)), 4)
+                       for key, value in item.get("vector", {}).items()}
+        if not corrections:
+            continue
+        rows.append({"sheet": item.get("sheet"), "ref": item.get("ref"),
+                     "station": item.get("station"),
+                     "axis": item.get("axis"),
+                     "corrections_m": corrections})
+    if not rows:
+        return None
+    target = Path(out_dir) / "propuestas" / "surface_recalibrado.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({"rows": rows}, indent=2,
+                                 ensure_ascii=False), encoding="utf-8")
     return target
 
 

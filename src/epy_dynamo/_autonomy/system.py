@@ -223,6 +223,7 @@ class DynamoSystem:
             return self.status
         self._notify("Calculando propuesta de eje…")
         proposal = process.recalibrate_axis(report, axis, out)
+        surface = process.recalibrate_surface(report, out)
         try:
             advice = self._advise_special_cases(report)
             if advice:
@@ -237,11 +238,14 @@ class DynamoSystem:
             "details_passed": report.get("details_passed", 0),
             "intersection": report.get("intersection"),
             "axis_proposal": str(proposal) if proposal else None,
+            "surface_proposal": str(surface) if surface else None,
         })
         try:
             paths = [out / "detalles" / "evaluation.json"]
             if proposal is not None:
                 paths.append(proposal)
+            if surface is not None:
+                paths.append(surface)
             self._versions().snapshot("calibracion",
                                       [str(path) for path in paths
                                        if path.exists()])
