@@ -282,7 +282,7 @@ class DynamoSystem:
         reply = epy_agent.complete(
             agent.get("provider", "deepseek"),
             agent.get("model", "deepseek-v4-flash"),
-            system, user, max_tokens=8000)
+            system, user, max_tokens=393216)
         text = reply if isinstance(reply, str) else getattr(reply, "content", "")
         first, last = text.find("{"), text.rfind("}")
         if first < 0 or last <= first:
