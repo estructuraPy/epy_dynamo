@@ -367,6 +367,47 @@ def recalibrate_surface(evaluation, out_dir):
     return target
 
 
+def write_sections_dxf(reference_dir, evaluation_path, out_dir):
+    """Write the delivered sections (reference geometry) to one DXF sheet."""
+    import ezdxf
+
+    report = json.loads(Path(evaluation_path).read_text(encoding="utf-8-sig"))
+    groups = {}
+    for dxf_path in sorted(Path(reference_dir).rglob("C-30*.dxf")):
+        groups[dxf_path.stem] = reference_sections(dxf_path)
+    doc = ezdxf.new("R2010")
+    msp = doc.modelspace()
+    origin, written = 0.0, 0
+    for index, row in enumerate(report.get("sections", [])):
+        group = groups.get(row.get("sheet")) or []
+        ref = int(row.get("ref", -1))
+        if ref < 0 or ref >= len(group):
+            continue
+        section = group[ref]
+        offsets = np.asarray(section["offsets"], float)
+        elevation = np.asarray(section["elevation"], float)
+        good = np.isfinite(elevation)
+        points = [(origin + float(offset), float(z))
+                  for offset, z in zip(offsets[good], elevation[good])]
+        if len(points) < 2:
+            continue
+        msp.add_lwpolyline(points)
+        strategy = (row.get("delivered") or {}).get("strategy", "")
+        label = "S%02d %s r%d st=%s %s" % (
+            index, row.get("sheet"), ref,
+            row.get("axis_station", row.get("station")), strategy)
+        msp.add_text(label, dxfattribs={"height": 0.15}).set_placement(
+            (origin + 0.5, max(z for _, z in points) + 0.6))
+        origin += 30.0
+        written += 1
+    if not written:
+        return None
+    target = Path(out_dir) / "secciones_entregadas.dxf"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    doc.saveas(str(target))
+    return target
+
+
 def run_process(reference_dir, mesh_path, axis_path, out_dir,
                 station_step=1.0, half=8.5, side_axes=None) -> dict:
     """Run references, cuts, strategies and per-element evaluation."""
