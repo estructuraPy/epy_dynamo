@@ -967,3 +967,259 @@ def write_real_sections(full_path: Path, stations_path: Path,
     Path(out_dxf).parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(str(out_dxf))
     return {"drawn": drawn, "sections": len(sections)}
+
+def index_sections(reference_dir: Path, out_path: Path) -> dict:
+    """Index every transverse section (SECCIÓN TRANSVERSAL N-N) by number.
+
+    The reference sheets draw each section inside its A-DETL-THIN frame and
+    label it with the blocks named "...SECCIÓN TRANSVERSAL N-N".  The full
+    geometry of section N is every line and hatch edge inside its frame.
+    """
+    import re
+    import ezdxf
+
+    def frame_pairs(msp):
+        rows = []
+        for entity in msp:
+            if entity.dxftype() != "LINE":
+                continue
+            try:
+                if str(entity.dxf.layer) != "A-DETL-THIN":
+                    continue
+                x1 = float(entity.dxf.start.x)
+                y1 = float(entity.dxf.start.y)
+                x2 = float(entity.dxf.end.x)
+                y2 = float(entity.dxf.end.y)
+            except Exception:
+                continue
+            if abs(y2 - y1) < 0.5 and abs(x2 - x1) > 10000.0:
+                rows.append((min(x1, x2), max(x1, x2), y1))
+        rows.sort(key=lambda row: (row[0], row[1]))
+        groups = []
+        for a, b, y in rows:
+            placed = False
+            for group in groups:
+                overlap = min(b, group["b"]) - max(a, group["a"])
+                width = min(b - a, group["b"] - group["a"])
+                if width > 0.0 and overlap >= 0.5 * width:
+                    group["a"] = min(group["a"], a)
+                    group["b"] = max(group["b"], b)
+                    group["ys"].append(y)
+                    placed = True
+                    break
+            if not placed:
+                groups.append({"a": a, "b": b, "ys": [y]})
+        frames = [(g["a"], g["b"], min(g["ys"]), max(g["ys"]))
+                  for g in groups if len(g["ys"]) >= 2]
+        return sorted(frames)
+
+    def block_segments(doc, name, off, depth=0):
+        segs = []
+        blk = doc.blocks.get(name)
+        if blk is None or depth > 4:
+            return segs
+        for child in blk:
+            kind = child.dxftype()
+            try:
+                if kind == "LINE":
+                    segs.append([child.dxf.start.x + off[0],
+                                 child.dxf.start.y + off[1],
+                                 child.dxf.end.x + off[0],
+                                 child.dxf.end.y + off[1]])
+                elif kind == "HATCH":
+                    from ezdxf.entities.boundary_paths import LineEdge
+                    for path in child.paths:
+                        for edge in path.edges:
+                            if isinstance(edge, LineEdge):
+                                segs.append([edge.start[0] + off[0],
+                                             edge.start[1] + off[1],
+                                             edge.end[0] + off[0],
+                                             edge.end[1] + off[1]])
+                elif kind == "INSERT":
+                    sub = child.dxf.insert
+                    segs.extend(block_segments(
+                        doc, child.dxf.name,
+                        (off[0] + float(sub.x), off[1] + float(sub.y)),
+                        depth + 1))
+            except Exception:
+                continue
+        return segs
+
+    indexed = []
+    seen = set()
+    for dxf_path in sorted(Path(reference_dir).rglob("C-30*.dxf")):
+        try:
+            doc = ezdxf.readfile(str(dxf_path))
+        except Exception:
+            continue
+        msp = doc.modelspace()
+        frames = frame_pairs(msp)
+        if not frames:
+            continue
+        grouped = {}
+        for entity in msp:
+            if entity.dxftype() != "INSERT":
+                continue
+            match = re.search(r"SECCI[ÓO]N\s+TRANSVERSAL\s+(\d+)-(\d+)",
+                              entity.dxf.name or "")
+            if not match:
+                continue
+            number = int(match.group(1))
+            off = (float(entity.dxf.insert.x),
+                   float(entity.dxf.insert.y))
+            grouped.setdefault(number, []).extend(
+                block_segments(doc, entity.dxf.name, off))
+        taken = set()
+        for number in sorted(grouped):
+            if number in seen:
+                continue
+            segs = grouped[number]
+            if not segs:
+                continue
+            xs = [v for row in segs for v in (row[0], row[2])]
+            cx = (min(xs) + max(xs)) / 2.0
+            best = None
+            best_score = None
+            for fi, (a, b, y0, y1) in enumerate(frames):
+                if fi in taken:
+                    continue
+                if a <= cx <= b:
+                    score = 0.0
+                else:
+                    score = min(abs(cx - a), abs(cx - b))
+                if best_score is None or score < best_score:
+                    best_score = score
+                    best = fi
+            if best is None:
+                continue
+            taken.add(best)
+            xmin, xmax, ymin, ymax = frames[best]
+            lines = []
+            for entity in msp:
+                if entity.dxftype() != "LINE":
+                    continue
+                try:
+                    x1 = float(entity.dxf.start.x)
+                    y1 = float(entity.dxf.start.y)
+                    x2 = float(entity.dxf.end.x)
+                    y2 = float(entity.dxf.end.y)
+                except Exception:
+                    continue
+                if max(x1, x2) < xmin or min(x1, x2) > xmax:
+                    continue
+                if max(y1, y2) < ymin or min(y1, y2) > ymax:
+                    continue
+                if abs(y2 - y1) < 0.5 and abs(x2 - x1) > 10000.0:
+                    continue
+                if abs(x2 - x1) < 1.0:
+                    continue
+                lines.append([round(x1, 3), round(y1, 3),
+                              round(x2, 3), round(y2, 3)])
+            hatches = []
+            for entity in msp:
+                if entity.dxftype() != "HATCH":
+                    continue
+                segments = []
+                try:
+                    from ezdxf.entities.boundary_paths import LineEdge
+                    for path in entity.paths:
+                        for edge in path.edges:
+                            if not isinstance(edge, LineEdge):
+                                continue
+                            segments.append([edge.start[0], edge.start[1],
+                                             edge.end[0], edge.end[1]])
+                except Exception:
+                    continue
+                if not segments:
+                    continue
+                hx = [v for seg in segments for v in (seg[0], seg[2])]
+                hy = [v for seg in segments for v in (seg[1], seg[3])]
+                if max(hx) < xmin or min(hx) > xmax:
+                    continue
+                if max(hy) < ymin or min(hy) > ymax:
+                    continue
+                try:
+                    pattern = str(entity.dxf.pattern_name)
+                except Exception:
+                    pattern = ""
+                hatches.append({"pattern": pattern,
+                                "segments": [[round(v, 3) for v in seg]
+                                             for seg in segments]})
+            if len(lines) < 5:
+                continue
+            all_segments = [list(row) for row in lines]
+            for hatch in hatches:
+                all_segments.extend(hatch["segments"])
+            zs = [v for row in all_segments for v in (row[1], row[3])]
+            zmax = max(zs)
+            crown_xs = []
+            for row in all_segments:
+                if row[1] >= zmax - 0.001:
+                    crown_xs.append(row[0])
+                elif row[3] >= zmax - 0.001:
+                    crown_xs.append(row[2])
+            xc = (float(np.median(crown_xs)) if crown_xs
+                  else float(np.mean([v for row in all_segments
+                                      for v in (row[0], row[2])])))
+            geometry = [[round((row[0] - xc) / 1000.0, 4),
+                         round((row[1] - zmax) / 1000.0, 4),
+                         round((row[2] - xc) / 1000.0, 4),
+                         round((row[3] - zmax) / 1000.0, 4)]
+                        for row in all_segments]
+            patterns = sorted({h["pattern"] for h in hatches if h["pattern"]})
+            seen.add(number)
+            indexed.append({
+                "number": number,
+                "label": "%d-%d" % (number, number),
+                "sheet": dxf_path.stem,
+                "frame": [round(xmin, 1), round(xmax, 1),
+                          round(ymin, 1), round(ymax, 1)],
+                "lines": len(lines),
+                "hatches": len(hatches),
+                "patterns": patterns,
+                "geometry": geometry,
+            })
+    indexed.sort(key=lambda item: item["number"])
+    nums = [item["number"] for item in indexed]
+    gaps = [n for n in range(1, (max(nums) if nums else 0) + 1)
+            if n not in nums]
+    payload = {"count": len(indexed), "numbers": nums, "gaps": gaps,
+               "sections": indexed}
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return {"count": len(indexed), "numbers": nums, "gaps": gaps}
+
+def write_index_dxf(index_path: Path, out_dxf: Path,
+                    spacing: float = 4.0) -> dict:
+    """Draw the indexed sections side by side for visual verification."""
+    import ezdxf
+
+    payload = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
+    sections = payload.get("sections", [])
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 6
+    doc.layers.add("SECCION", color=7)
+    doc.layers.add("TEXT", color=8)
+    msp = doc.modelspace()
+    cursor = 0.0
+    drawn = 0
+    for section in sections:
+        geometry = section.get("geometry") or []
+        if len(geometry) < 5:
+            continue
+        xs = [v for row in geometry for v in (row[0], row[2])]
+        width = max(xs) - min(xs)
+        x0 = cursor - min(xs)
+        for x1, z1, x2, z2 in geometry:
+            msp.add_line((float(x1) + x0, float(z1)),
+                         (float(x2) + x0, float(z2)))
+        msp.add_text("%s  (%s, %d seg)" % (
+            section.get("label"), section.get("sheet"),
+            len(geometry)), dxfattribs={"height": 0.25}).set_placement(
+            (cursor, -0.9))
+        cursor += width + spacing
+        drawn += 1
+    Path(out_dxf).parent.mkdir(parents=True, exist_ok=True)
+    doc.saveas(str(out_dxf))
+    return {"drawn": drawn}
