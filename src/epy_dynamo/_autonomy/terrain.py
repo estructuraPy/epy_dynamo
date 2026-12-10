@@ -591,7 +591,7 @@ def write_replica_dxf(full_path: Path, marked_path: Path, out_path: Path,
 
 
 def compare_full_sections(marked_path: Path, full_path: Path, out_path: Path,
-                          cell: float = 0.02, tol: float = 0.02) -> dict:
+                          cell: float = 0.02, tol: float = 0.01) -> dict:
     """Full-section similarity: Revit pixels covered by the Civil section."""
     import numpy as np
     from scipy import ndimage
@@ -1290,6 +1290,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                 "sheet": dxf_path.stem,
                 "frame": [round(xmin, 1), round(xmax, 1),
                           round(ymin, 1), round(ymax, 1)],
+                "anchor": [round(xc, 3), round(zmax, 3)],
                 "lines": len(lines),
                 "hatches": len(hatches),
                 "patterns": patterns,
@@ -1550,7 +1551,7 @@ def _top_on_grid(segments, grid):
 
 def top_line_diagnostic(corridor_path: Path, index_path: Path,
                         axis_path: Path, out_path: Path,
-                        numbers=None) -> dict:
+                        numbers=None, tol: float = 0.01) -> dict:
     """Quantify the top-surface line: crown, steps (curb/vado) and error."""
     corridor = json.loads(Path(corridor_path).read_text(encoding="utf-8-sig"))
     index = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
@@ -1598,7 +1599,7 @@ def top_line_diagnostic(corridor_path: Path, index_path: Path,
                     "offset": round(float(grid[mask][item]), 3),
                     "step_m": round(float(delta[item]), 3),
                 })
-        score = float(np.mean(error[mask] <= 0.02))
+        score = float(np.mean(error[mask] <= tol))
         rows.append({
             "number": number,
             "label": sections[number]["label"],
@@ -1619,7 +1620,7 @@ def top_line_diagnostic(corridor_path: Path, index_path: Path,
 
 def render_sections_png(corridor_path: Path, index_path: Path,
                         axis_path: Path, out_dir: Path, numbers=None,
-                        dpi: int = 180) -> dict:
+                        dpi: int = 180, tol: float = 0.01) -> dict:
     """Render overlay PNGs (reference vs corridor top line) per section."""
     import matplotlib
     matplotlib.use("Agg")
@@ -1659,7 +1660,7 @@ def render_sections_png(corridor_path: Path, index_path: Path,
         top_c = zc - np.nanmax(zc[mask])
         top_r = zr - np.nanmax(zr[mask])
         error = np.abs(top_c - top_r)
-        score = 100.0 * float(np.mean(error[mask] <= 0.02))
+        score = 100.0 * float(np.mean(error[mask] <= tol))
         fig, (ax_top, ax_full) = plt.subplots(
             2, 1, figsize=(13, 7.5),
             gridspec_kw={"height_ratios": [1.15, 1.0]}, dpi=dpi)
@@ -1758,3 +1759,103 @@ def _clean_top_line(offsets, values, min_depth: float = 0.03,
     cleaned[x < xk[0]] = np.nan
     cleaned[x > xk[-1]] = np.nan
     return x, cleaned
+
+def structure_coverage(index_path: Path, reference_dir: Path,
+                       tolerance: float = 0.001, step: float = 0.02) -> dict:
+    """Fraction of each reference section's structural lines reproduced.
+
+    The generated sections are a faithful translation of the reference, so the
+    coverage should reach 100 % even at sub-millimetre tolerances.
+    """
+    import ezdxf
+
+    payload = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
+    sections = payload.get("sections", [])
+    cache = {}
+    rows = []
+
+    def modelspace(sheet):
+        if sheet not in cache:
+            try:
+                cache[sheet] = ezdxf.readfile(
+                    str(Path(reference_dir) / (sheet + ".dxf"))).modelspace()
+            except Exception:
+                cache[sheet] = None
+        return cache[sheet]
+
+    def ref_segments(section):
+        frame = section["frame"]
+        msp = modelspace(section["sheet"])
+        segs = []
+        if msp is None:
+            return None
+        for entity in msp:
+            if entity.dxftype() != "LINE":
+                continue
+            try:
+                layer = str(entity.dxf.layer)
+                if (layer.startswith("G-ANNO")
+                        or layer.startswith("C-TOPO")
+                        or layer.startswith("A-FLOR")):
+                    continue
+                x1 = float(entity.dxf.start.x)
+                y1 = float(entity.dxf.start.y)
+                x2 = float(entity.dxf.end.x)
+                y2 = float(entity.dxf.end.y)
+            except Exception:
+                continue
+            if max(x1, x2) < frame[0] or min(x1, x2) > frame[1]:
+                continue
+            if max(y1, y2) < frame[2] or min(y1, y2) > frame[3]:
+                continue
+            if abs(y2 - y1) < 0.5 and abs(x2 - x1) > 10000.0:
+                continue
+            if abs(x2 - x1) < 1.0 and abs(y2 - y1) > 1500.0:
+                continue
+            segs.append((x1, y1, x2, y2))
+        return np.asarray(segs, float)
+
+    for section in sections:
+        anchor = section.get("anchor")
+        if not anchor:
+            continue
+        source = ref_segments(section)
+        if source is None or len(source) == 0:
+            continue
+        xc, zmax = float(anchor[0]), float(anchor[1])
+        source[:, [0, 2]] = (source[:, [0, 2]] - xc) / 1000.0
+        source[:, [1, 3]] = (source[:, [1, 3]] - zmax) / 1000.0
+        target = np.asarray(section["geometry"], float)
+        if len(target) == 0:
+            continue
+        samples = []
+        for x1, z1, x2, z2 in source:
+            length = float(np.hypot(x2 - x1, z2 - z1))
+            count = max(2, int(length / step))
+            for k in range(count + 1):
+                t = k / count
+                samples.append((x1 + t * (x2 - x1), z1 + t * (z2 - z1)))
+        ax1 = target[:, 0]
+        az1 = target[:, 1]
+        ax2 = target[:, 2]
+        az2 = target[:, 3]
+        dx = ax2 - ax1
+        dz = az2 - az1
+        l2 = np.maximum(dx * dx + dz * dz, 1e-12)
+        hits = 0
+        for px, pz in samples:
+            t = np.clip(((px - ax1) * dx + (pz - az1) * dz) / l2, 0.0, 1.0)
+            distances = np.hypot(px - (ax1 + t * dx), pz - (az1 + t * dz))
+            if float(np.min(distances)) <= tolerance:
+                hits += 1
+        rows.append({"number": section["number"],
+                     "label": section.get("label"),
+                     "coverage": round(hits / len(samples), 6),
+                     "points": len(samples)})
+    values = [row["coverage"] for row in rows]
+    return {"tolerance_mm": round(tolerance * 1000.0, 3),
+            "count": len(rows),
+            "sections": rows,
+            "mean": round(float(np.mean(values)), 6) if values else 0.0,
+            "min": round(float(np.min(values)), 6) if values else 0.0,
+            "exact": bool(values and np.min(values) >= 0.999)}
