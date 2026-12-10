@@ -420,7 +420,8 @@ def _dxf_shape(dxf_path: Path) -> dict:
             layer = str(entity.dxf.layer)
         except Exception:
             layer = ""
-        if layer.startswith("G-ANNO") or layer in NON_PLOT_LAYERS:
+        if (layer.startswith("G-ANNO") or layer.startswith("C-TOPO")
+                or layer == "TERRENO" or layer in NON_PLOT_LAYERS):
             continue
         if entity.dxftype() == "LINE":
             start, end = entity.dxf.start, entity.dxf.end
@@ -517,7 +518,8 @@ def geometry_fingerprint(dxf_path: Path) -> dict:
             layer = str(entity.dxf.layer)
         except Exception:
             layer = ""
-        if layer.startswith("G-ANNO") or layer in NON_PLOT_LAYERS:
+        if (layer.startswith("G-ANNO") or layer.startswith("C-TOPO")
+                or layer == "TERRENO" or layer in NON_PLOT_LAYERS):
             continue
         if kind == "LINE":
             start = entity.dxf.start

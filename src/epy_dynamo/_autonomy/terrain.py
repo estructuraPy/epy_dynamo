@@ -991,6 +991,49 @@ def write_real_sections(index_path: Path, stations_path: Path | None,
                 if len(points) >= 3:
                     hatch.paths.add_polyline_path(points, is_closed=True)
             fill_count += 1
+        try:
+            if "TERRENO" not in doc.layers:
+                doc.layers.add("TERRENO", color=8)
+        except Exception:
+            pass
+        terrain = section.get("terrain") or {}
+        if isinstance(terrain, dict):
+            for fill in terrain.get("fills") or []:
+                loops = fill.get("loops") or []
+                if not loops:
+                    continue
+                layer = str(fill.get("layer") or "C-TOPO-PATT")
+                color = appearance._color(fill.get("color"))
+                hatch = msp.add_hatch(
+                    color=color,
+                    dxfattribs={"layer": layer,
+                                "lineweight": appearance._lineweight(
+                                    fill.get("lineweight"))})
+                lines = fill.get("lines") or []
+                if fill.get("solid") or not lines:
+                    hatch.set_solid_fill(color=color)
+                else:
+                    definition = appearance.translate_pattern_definition(
+                        lines, y0)
+                    try:
+                        hatch.set_pattern_fill(
+                            str(fill.get("pattern") or "ANSI31"),
+                            color=color,
+                            angle=float(fill.get("angle") or 0.0),
+                            scale=float(fill.get("scale") or 1.0),
+                            definition=definition)
+                    except Exception:
+                        hatch.set_solid_fill(color=color)
+                for loop in loops:
+                    points = [(float(x), float(z) + y0) for x, z in loop]
+                    if len(points) >= 3:
+                        hatch.paths.add_polyline_path(points, is_closed=True)
+            for row in terrain.get("lines") or []:
+                msp.add_line(
+                    (float(row[0]), float(row[1]) + y0),
+                    (float(row[2]), float(row[3]) + y0),
+                    dxfattribs={"layer": "TERRENO", "color": 256,
+                                "lineweight": -1})
         styles = section.get("geometry_styles") or []
         for position, row in enumerate(geometry):
             layer = styles[position] if position < len(styles) else \
@@ -1229,6 +1272,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
             xmin, xmax, ymin, ymax = frames[best]
             lines = []
             line_layers = []
+            terrain_lines = []
             for entity in msp:
                 if entity.dxftype() != "LINE":
                     continue
@@ -1240,8 +1284,9 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                     y2 = float(entity.dxf.end.y)
                 except Exception:
                     continue
-                if layer.startswith("G-ANNO") or layer.startswith("C-TOPO"):
+                if layer.startswith("G-ANNO"):
                     continue
+                is_terrain = layer.startswith("C-TOPO")
                 if max(x1, x2) < xmin or min(x1, x2) > xmax:
                     continue
                 if max(y1, y2) < ymin or min(y1, y2) > ymax:
@@ -1250,9 +1295,13 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                     continue
                 if abs(x2 - x1) < 1.0 and abs(y2 - y1) > 1500.0:
                     continue
-                lines.append([round(x1, 3), round(y1, 3),
-                              round(x2, 3), round(y2, 3)])
-                line_layers.append(layer)
+                row = [round(x1, 3), round(y1, 3),
+                       round(x2, 3), round(y2, 3)]
+                if is_terrain:
+                    terrain_lines.append(row)
+                else:
+                    lines.append(row)
+                    line_layers.append(layer)
             import math
             import ezdxf.entities.boundary_paths as bpaths
 
@@ -1274,6 +1323,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                 return result
 
             hatches = []
+            terrain_hatches = []
             for entity in msp:
                 if entity.dxftype() != "HATCH":
                     continue
@@ -1281,8 +1331,9 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                     layer = str(entity.dxf.layer)
                 except Exception:
                     layer = ""
-                if layer.startswith("G-ANNO") or layer.startswith("C-TOPO"):
+                if layer.startswith("G-ANNO"):
                     continue
+                is_terrain = layer.startswith("C-TOPO")
                 segments = []
                 loops = []
                 try:
@@ -1353,11 +1404,15 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                     lineweight = int(entity.dxf.get("lineweight", -1))
                 except Exception:
                     lineweight = -1
-                hatches.append({"pattern": pattern, "solid": solid,
-                                "color": color, "segments": segments,
-                                "loops": loops, "lines": pat_lines,
-                                "layer": layer, "scale": scale,
-                                "angle": angle, "lineweight": lineweight})
+                entry = {"pattern": pattern, "solid": solid,
+                         "color": color, "segments": segments,
+                         "loops": loops, "lines": pat_lines,
+                         "layer": layer, "scale": scale,
+                         "angle": angle, "lineweight": lineweight}
+                if is_terrain:
+                    terrain_hatches.append(entry)
+                else:
+                    hatches.append(entry)
             if len(lines) < 5:
                 continue
             # el "parche" (relleno de fondo de area dominante) desaparece
@@ -1481,6 +1536,43 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                               "angle": hatch["angle"],
                               "lineweight": hatch["lineweight"]})
             seen.add(number)
+            terrain_geometry = [
+                [round((row[0] - xc) / 1000.0, 4),
+                 round((row[1] - zmax) / 1000.0, 4),
+                 round((row[2] - xc) / 1000.0, 4),
+                 round((row[3] - zmax) / 1000.0, 4)]
+                for row in terrain_lines]
+            terrain_fills = []
+            for hatch in terrain_hatches:
+                loops_t = []
+                for loop in hatch["loops"]:
+                    pts = [[round((x - xc) / 1000.0, 4),
+                            round((z - zmax) / 1000.0, 4)]
+                           for x, z in loop]
+                    if len(pts) >= 3:
+                        loops_t.append(pts)
+                if loops_t:
+                    lines_t = []
+                    for line in hatch["lines"]:
+                        base = line[1]
+                        offset = line[2]
+                        lines_t.append([
+                            float(line[0]),
+                            [round((float(base[0]) - xc) / 1000.0, 5),
+                             round((float(base[1]) - zmax) / 1000.0, 5)],
+                            [round(float(offset[0]) / 1000.0, 5),
+                             round(float(offset[1]) / 1000.0, 5)],
+                            [round(float(d) / 1000.0, 5) for d in line[3]],
+                        ])
+                    terrain_fills.append({"pattern": hatch["pattern"],
+                                          "solid": hatch["solid"],
+                                          "color": hatch["color"],
+                                          "loops": loops_t,
+                                          "layer": hatch["layer"],
+                                          "scale": hatch["scale"],
+                                          "angle": hatch["angle"],
+                                          "lineweight": hatch["lineweight"],
+                                          "lines": lines_t})
             sheet_sections.append({
                 "number": number,
                 "label": "%d-%d" % (number, number),
@@ -1492,6 +1584,8 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                 "hatches": len(hatches),
                 "patterns": patterns,
                 "geometry": geometry,
+                "terrain": {"lines": terrain_geometry,
+                            "fills": terrain_fills},
                 "geometry_styles": geometry_styles,
                 "fills": fills,
                 "annotations": [],
@@ -1681,12 +1775,15 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
             keep = np.isfinite(elevations)
         if keep.sum() < 5:
             continue
+        from epy_dynamo._autonomy.continuous import level_assembly
+        offsets_kept, elevations_kept = level_assembly(
+            offsets[keep], elevations[keep], section)
         assemblies.append({
             "number": section["number"],
             "label": section.get("label"),
             "sheet": section.get("sheet"),
-            "offsets": [round(float(v), 4) for v in offsets[keep]],
-            "elevations": [round(float(v), 4) for v in elevations[keep]],
+            "offsets": [round(float(v), 4) for v in offsets_kept],
+            "elevations": [round(float(v), 4) for v in elevations_kept],
             "width": round(float(hi - lo), 2),
         })
     surface = {"source": str(Path(mesh_path)), "layer": "C-TOPO-____-OTLN"}
