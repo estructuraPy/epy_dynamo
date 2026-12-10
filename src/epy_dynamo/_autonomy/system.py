@@ -530,7 +530,37 @@ class DynamoSystem:
                     self._notify("Producto: iteracion %d min=%.1f%% mean=%.1f%%"
                                  % (iteration + 1, 100 * metric["min"],
                                     100 * metric["mean"]))
-            if metric is not None and metric["min"] >= 0.95:
+            delivery_min = None
+            if details_payload is not None and slice_script.exists():
+                sections_5m = model / "sections_5m.json"
+                subprocess.run(
+                    [sys.executable, str(slice_script),
+                     "--probe", str(model / "axis.mesh.json"),
+                     "--axis-probe", str(model / "axis_probe.json"),
+                     "--out", str(model / "secciones_5m.dxf"),
+                     "--report", str(model / "secciones_5m.report.json"),
+                     "--sections-json", str(sections_5m),
+                     "--interval", "5", "--all-chains"],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace")
+                if sections_5m.exists():
+                    comp5 = terrain.calibrate_marks(
+                        sections_5m, model / "section_details.json",
+                        model / ("delivery_%d.json" % (iteration + 1)))
+                    vals5 = [row["within2cm"] for row in comp5["sections"]
+                             if row["within2cm"] is not None]
+                    if vals5:
+                        delivery_min = min(vals5)
+                        self.status["delivery_iteration"] = {
+                            "iteration": iteration + 1, "n": len(vals5),
+                            "min": delivery_min,
+                            "mean": sum(vals5) / len(vals5)}
+            combined = [value for value in
+                        ((metric["min"] if metric else None), delivery_min)
+                        if value is not None]
+            combined_min = min(combined) if combined else None
+            self.status["loop_min"] = combined_min
+            if combined_min is not None and combined_min >= 0.95:
                 break
             if details_payload is not None and stations:
                 base_axis = (next(self.root.rglob("axis_calibrado.json"), None)
