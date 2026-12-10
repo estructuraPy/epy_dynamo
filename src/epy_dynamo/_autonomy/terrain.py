@@ -1099,11 +1099,14 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                 if entity.dxftype() != "LINE":
                     continue
                 try:
+                    layer = str(entity.dxf.layer)
                     x1 = float(entity.dxf.start.x)
                     y1 = float(entity.dxf.start.y)
                     x2 = float(entity.dxf.end.x)
                     y2 = float(entity.dxf.end.y)
                 except Exception:
+                    continue
+                if layer.startswith("G-ANNO") or layer.startswith("C-TOPO"):
                     continue
                 if max(x1, x2) < xmin or min(x1, x2) > xmax:
                     continue
@@ -1118,6 +1121,12 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
             hatches = []
             for entity in msp:
                 if entity.dxftype() != "HATCH":
+                    continue
+                try:
+                    layer = str(entity.dxf.layer)
+                except Exception:
+                    layer = ""
+                if layer.startswith("G-ANNO") or layer.startswith("C-TOPO"):
                     continue
                 segments = []
                 try:
@@ -1223,3 +1232,91 @@ def write_index_dxf(index_path: Path, out_dxf: Path,
     Path(out_dxf).parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(str(out_dxf))
     return {"drawn": drawn}
+
+def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
+                    out_path: Path, step: float = 0.05) -> dict:
+    """Translate the model into the four native Civil 3D inputs.
+
+    alignment : centerline polyline + stations (native Alignment)
+    profile   : elevation along the centerline (native Profile)
+    assembly  : one cross-section template per section number (native
+                Subassembly, created from the polyline in Civil)
+    surface   : topography layer of the exported mesh (native Surface)
+    """
+    axis_doc = json.loads(Path(axis_path).read_text(encoding="utf-8-sig"))
+    points = axis_doc.get("points") or []
+    if len(points) < 2:
+        raise ValueError("axis has fewer than two points")
+    stations = [0.0]
+    for i in range(1, len(points)):
+        dx = float(points[i][0]) - float(points[i - 1][0])
+        dy = float(points[i][1]) - float(points[i - 1][1])
+        stations.append(stations[-1] + float(np.hypot(dx, dy)))
+    alignment = {
+        "points": [[round(float(p[0]), 4), round(float(p[1]), 4)]
+                   for p in points],
+        "stations": [round(s, 4) for s in stations],
+        "length": round(stations[-1], 4),
+    }
+    profile = {
+        "stations": [round(s, 4) for s in stations],
+        "elevations": [round(float(p[2]), 4) for p in points],
+        "z_min": round(min(float(p[2]) for p in points), 4),
+        "z_max": round(max(float(p[2]) for p in points), 4),
+    }
+    index_doc = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
+    assemblies = []
+    for section in index_doc.get("sections", []):
+        geometry = section.get("geometry") or []
+        if len(geometry) < 5:
+            continue
+        xs = [v for row in geometry for v in (row[0], row[2])]
+        lo, hi = min(xs), max(xs)
+        offsets = np.arange(lo, hi + step * 0.5, step)
+        elevations = np.full(offsets.shape, np.nan)
+        for i, offset in enumerate(offsets):
+            values = []
+            for x1, z1, x2, z2 in geometry:
+                if min(x1, x2) <= offset <= max(x1, x2):
+                    if abs(x2 - x1) < 1e-9:
+                        values.append(max(z1, z2))
+                    else:
+                        ratio = (offset - x1) / (x2 - x1)
+                        values.append(z1 + ratio * (z2 - z1))
+            if values:
+                elevations[i] = max(values)
+        keep = np.isfinite(elevations)
+        if keep.sum() >= 5:
+            band = elevations[keep]
+            limit = float(np.max(band)) - 0.8
+            keep &= elevations >= limit
+            inside = np.flatnonzero(keep)
+            keep = np.zeros_like(keep)
+            if inside.size:
+                span = slice(int(inside[0]), int(inside[-1]) + 1)
+                keep[span] = np.isfinite(elevations[span])
+        if keep.sum() < 5:
+            continue
+        assemblies.append({
+            "number": section["number"],
+            "label": section.get("label"),
+            "sheet": section.get("sheet"),
+            "offsets": [round(float(v), 4) for v in offsets[keep]],
+            "elevations": [round(float(v), 4) for v in elevations[keep]],
+            "width": round(float(hi - lo), 2),
+        })
+    surface = {"source": str(Path(mesh_path)), "layer": "C-TOPO-____-OTLN"}
+    payload = {
+        "method": "revit->civil native",
+        "alignment": alignment,
+        "profile": profile,
+        "assemblies": assemblies,
+        "surface": surface,
+        "counts": {"alignment_points": len(alignment["points"]),
+                   "assemblies": len(assemblies),
+                   "stations": len(stations)},
+    }
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return payload["counts"]
