@@ -281,20 +281,35 @@ class DynamoSystem:
             "surface_proposal": str(surface) if surface else None,
         })
         try:
+            self.status["product"] = self.build_product()
+        except Exception as exc:  # noqa: BLE001 - product is reported
+            self.status["product_error"] = f"{type(exc).__name__}: {exc}"
+        try:
+            model_dir = self.root / "30_ModeloFisico"
+            work = model_dir / ".work"
             paths = [out / "detalles" / "evaluation.json"]
             if proposal is not None:
                 paths.append(proposal)
             if surface is not None:
                 paths.append(surface)
+            scoped = out / "detalles" / "evaluation_scoped.json"
+            if scoped.exists():
+                paths.append(scoped)
+            if work.exists():
+                paths.extend(item for item in work.rglob("*")
+                             if item.is_file())
+            for name in ("3D_Carretera.dwg", "3D_Topo.dwg", "3D_All.dwg",
+                         "Civil3D_TIN.dwg", "perfil_longitudinal.dxf",
+                         "secciones_perfil.dxf", "secciones_marcadas.dxf",
+                         "replica_overlay.dxf"):
+                candidate = model_dir / name
+                if candidate.exists():
+                    paths.append(candidate)
             self._versions().snapshot("calibracion",
                                       [str(path) for path in paths
                                        if path.exists()])
         except Exception:  # noqa: BLE001 - versionado opcional
             pass
-        try:
-            self.status["product"] = self.build_product()
-        except Exception as exc:  # noqa: BLE001 - product is reported
-            self.status["product_error"] = f"{type(exc).__name__}: {exc}"
         self.status.setdefault("history", []).append({
             "cycle": len(self.status["history"]) + 1,
             "score": self.status.get("score"),
