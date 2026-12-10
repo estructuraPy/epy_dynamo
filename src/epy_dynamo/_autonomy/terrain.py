@@ -1256,7 +1256,7 @@ def write_index_dxf(index_path: Path, out_dxf: Path,
     return {"drawn": drawn}
 
 def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
-                    out_path: Path, step: float = 0.05) -> dict:
+                    out_path: Path, step: float = 0.02) -> dict:
     """Translate the model into the four native Civil 3D inputs.
 
     alignment : centerline polyline + stations (native Alignment)
@@ -1307,6 +1307,41 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
                         values.append(z1 + ratio * (z2 - z1))
             if values:
                 elevations[i] = max(values)
+        offsets, elevations = _clean_top_line(offsets, elevations)
+        vertex_xs = sorted({round(float(value), 3) for row in geometry
+                            for value in (row[0], row[2])})
+        extras = []
+        for vertex in vertex_xs:
+            if vertex < offsets[0] or vertex > offsets[-1]:
+                continue
+            candidates = []
+            for x1, z1, x2, z2 in geometry:
+                if min(x1, x2) <= vertex <= max(x1, x2):
+                    if abs(x2 - x1) < 1e-9:
+                        candidates.append(max(z1, z2))
+                    else:
+                        ratio = (vertex - x1) / (x2 - x1)
+                        candidates.append(z1 + ratio * (z2 - z1))
+            if candidates:
+                extras.append((vertex, max(candidates)))
+        if extras:
+            all_x = np.r_[offsets, [item[0] for item in extras]]
+            all_z = np.r_[elevations, [item[1] for item in extras]]
+            order = np.argsort(all_x, kind="stable")
+            all_x = all_x[order]
+            all_z = all_z[order]
+            unique_x = [all_x[0]]
+            unique_z = [all_z[0]]
+            for xv, zv in zip(all_x[1:], all_z[1:]):
+                if abs(xv - unique_x[-1]) < 1e-6:
+                    if np.isfinite(zv) and (not np.isfinite(unique_z[-1])
+                                            or zv > unique_z[-1]):
+                        unique_z[-1] = zv
+                else:
+                    unique_x.append(xv)
+                    unique_z.append(zv)
+            offsets = np.asarray(unique_x, float)
+            elevations = np.asarray(unique_z, float)
         keep = np.isfinite(elevations)
         if keep.sum() >= 5:
             band = elevations[keep]
@@ -1372,3 +1407,246 @@ def write_corridor_request(native_path: Path, out_json: Path,
     Path(out_json).write_text(json.dumps(request, ensure_ascii=False, indent=1),
                               encoding="utf-8")
     return {"sections": len(sections), "axis_points": len(request["Axis"])}
+
+def _corridor_offsets(links, axis_points):
+    """Convert corridor link endpoints to (offset, z) pairs at station 0."""
+    from epy_dynamo._autonomy import process
+
+    points = np.asarray(axis_points, float)
+    cumulative = np.r_[0.0, np.cumsum(
+        np.linalg.norm(np.diff(points[:, :2], axis=0), axis=1))]
+    base, tangent, normal = process.station_frame(points, cumulative, 0.0)
+    segments = []
+    for x1, y1, z1, x2, y2, z2 in np.asarray(links, float):
+        o1 = (x1 - base[0]) * normal[0] + (y1 - base[1]) * normal[1]
+        o2 = (x2 - base[0]) * normal[0] + (y2 - base[1]) * normal[1]
+        segments.append((o1, z1, o2, z2))
+    return segments
+
+
+def _top_on_grid(segments, grid):
+    values = np.full(grid.shape, np.nan)
+    for index, offset in enumerate(grid):
+        candidates = []
+        for x1, z1, x2, z2 in segments:
+            if min(x1, x2) - 1e-9 <= offset <= max(x1, x2) + 1e-9:
+                if abs(x2 - x1) < 1e-9:
+                    candidates.append(max(z1, z2))
+                else:
+                    ratio = (offset - x1) / (x2 - x1)
+                    candidates.append(z1 + ratio * (z2 - z1))
+        if candidates:
+            values[index] = max(candidates)
+    return values
+
+
+def top_line_diagnostic(corridor_path: Path, index_path: Path,
+                        axis_path: Path, out_path: Path,
+                        numbers=None) -> dict:
+    """Quantify the top-surface line: crown, steps (curb/vado) and error."""
+    corridor = json.loads(Path(corridor_path).read_text(encoding="utf-8-sig"))
+    index = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
+    sections = {item["number"]: item for item in index["sections"]}
+    axis = json.loads(Path(axis_path).read_text(encoding="utf-8-sig"))
+    selected = set(numbers) if numbers else None
+    rows = []
+    for entry in corridor.get("corridors", []):
+        number = int(entry["corridor"].split("_")[1])
+        if selected is not None and number not in selected:
+            continue
+        if number not in sections:
+            continue
+        segments_c = _corridor_offsets(entry.get("links") or [],
+                                       axis["points"])
+        geometry = np.asarray(sections[number]["geometry"], float)
+        segments_r = [(r[0], r[1], r[2], r[3]) for r in geometry]
+        c_lo = min(min(s[0], s[2]) for s in segments_c)
+        c_hi = max(max(s[0], s[2]) for s in segments_c)
+        r_lo = min(min(s[0], s[2]) for s in segments_r)
+        r_hi = max(max(s[0], s[2]) for s in segments_r)
+        lo = max(c_lo, r_lo)
+        hi = min(c_hi, r_hi)
+        if hi - lo < 5:
+            continue
+        grid = np.arange(lo, hi, 0.02)
+        zc = _top_on_grid(segments_c, grid)
+        zr = _top_on_grid(segments_r, grid)
+        _, zc = _clean_top_line(grid, zc)
+        _, zr = _clean_top_line(grid, zr)
+        mask = np.isfinite(zc) & np.isfinite(zr)
+        if mask.sum() < 20:
+            continue
+        a = zc - np.nanmax(zc[mask])
+        b = zr - np.nanmax(zr[mask])
+        error = np.abs(a - b)
+        steps = []
+        for source, values, name in ((zc, a, "corridor"),
+                                     (zr, b, "reference")):
+            delta = np.diff(values[mask])
+            jump_index = np.flatnonzero(np.abs(delta) > 0.05)
+            for item in jump_index:
+                steps.append({
+                    "line": name,
+                    "offset": round(float(grid[mask][item]), 3),
+                    "step_m": round(float(delta[item]), 3),
+                })
+        score = float(np.mean(error[mask] <= 0.02))
+        rows.append({
+            "number": number,
+            "label": sections[number]["label"],
+            "crown_offset": [round(float(grid[mask][np.nanargmax(zc[mask])]), 3),
+                             round(float(grid[mask][np.nanargmax(zr[mask])]), 3)],
+            "max_error_m": round(float(np.nanmax(error[mask])), 3),
+            "max_error_offset": round(float(grid[mask][np.argmax(error[mask])]), 3),
+            "within_2cm": round(score, 4),
+            "steps": steps,
+        })
+    rows.sort(key=lambda row: row["number"])
+    payload = {"count": len(rows), "sections": rows}
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return payload
+
+
+def render_sections_png(corridor_path: Path, index_path: Path,
+                        axis_path: Path, out_dir: Path, numbers=None,
+                        dpi: int = 180) -> dict:
+    """Render overlay PNGs (reference vs corridor top line) per section."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    corridor = json.loads(Path(corridor_path).read_text(encoding="utf-8-sig"))
+    index = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
+    sections = {item["number"]: item for item in index["sections"]}
+    axis = json.loads(Path(axis_path).read_text(encoding="utf-8-sig"))
+    selected = list(numbers) if numbers else sorted(sections)
+    Path(out_dir).mkdir(parents=True, exist_ok=True)
+    drawn = []
+    for entry in corridor.get("corridors", []):
+        number = int(entry["corridor"].split("_")[1])
+        if number not in selected or number not in sections:
+            continue
+        segments_c = _corridor_offsets(entry.get("links") or [],
+                                       axis["points"])
+        geometry = np.asarray(sections[number]["geometry"], float)
+        segments_r = [(r[0], r[1], r[2], r[3]) for r in geometry]
+        c_lo = min(min(s[0], s[2]) for s in segments_c)
+        c_hi = max(max(s[0], s[2]) for s in segments_c)
+        r_lo = min(min(s[0], s[2]) for s in segments_r)
+        r_hi = max(max(s[0], s[2]) for s in segments_r)
+        lo = max(c_lo, r_lo)
+        hi = min(c_hi, r_hi)
+        if hi - lo < 2:
+            continue
+        grid = np.arange(lo, hi, 0.02)
+        zc = _top_on_grid(segments_c, grid)
+        zr = _top_on_grid(segments_r, grid)
+        _, zc = _clean_top_line(grid, zc)
+        _, zr = _clean_top_line(grid, zr)
+        mask = np.isfinite(zc) & np.isfinite(zr)
+        if mask.sum() < 20:
+            continue
+        top_c = zc - np.nanmax(zc[mask])
+        top_r = zr - np.nanmax(zr[mask])
+        error = np.abs(top_c - top_r)
+        score = 100.0 * float(np.mean(error[mask] <= 0.02))
+        fig, (ax_top, ax_full) = plt.subplots(
+            2, 1, figsize=(13, 7.5),
+            gridspec_kw={"height_ratios": [1.15, 1.0]}, dpi=dpi)
+        ax_top.axhline(0.0, color="#dddddd", linewidth=0.6)
+        ax_top.plot(grid[mask], top_r[mask], color="#e07b00", linewidth=2.4,
+                    label="referencia (linea superior)")
+        ax_top.plot(grid[mask], top_c[mask], color="#c00000", linewidth=1.6,
+                    linestyle=(0, (4, 2)), label="corredor Civil")
+        worst = int(np.argmax(error[mask]))
+        ax_top.annotate("max %.0f mm @ %.2f m" % (
+            error[mask][worst] * 1000.0, grid[mask][worst]),
+            xy=(grid[mask][worst], top_c[mask][worst]),
+            xytext=(5, 18), textcoords="offset points", fontsize=8,
+            color="#c00000",
+            arrowprops={"arrowstyle": "->", "color": "#c00000", "lw": 0.8})
+        ax_top.set_title("%s  (%s)  |  coincidencia <=2 cm: %.1f %%  |  "
+                         "max %.0f mm" % (
+                             sections[number]["label"],
+                             sections[number]["sheet"], score,
+                             error[mask].max() * 1000.0), fontsize=10)
+        ax_top.set_ylabel("cota relativa (m)")
+        ax_top.grid(True, alpha=0.25, linewidth=0.5)
+        ax_top.legend(fontsize=8, loc="lower left")
+        for x1, z1, x2, z2 in segments_r:
+            ax_full.plot([x1, x2], [z1 - np.nanmax(zr[mask]),
+                                    z2 - np.nanmax(zr[mask])],
+                         color="#999999", linewidth=0.5)
+        for x1, z1, x2, z2 in segments_c:
+            ax_full.plot([x1, x2], [z1 - np.nanmax(zc[mask]),
+                                    z2 - np.nanmax(zc[mask])],
+                         color="#2f6fb3", linewidth=0.5, alpha=0.8)
+        ax_full.set_title("seccion completa: referencia (gris) vs corredor (azul)",
+                          fontsize=9)
+        ax_full.set_xlabel("offset (m)")
+        ax_full.set_ylabel("cota relativa (m)")
+        ax_full.grid(True, alpha=0.25, linewidth=0.5)
+        ax_full.set_xlim(lo - 0.5, hi + 0.5)
+        fig.tight_layout()
+        path = Path(out_dir) / ("seccion_%02d.png" % number)
+        fig.savefig(str(path))
+        plt.close(fig)
+        drawn.append(str(path))
+    return {"drawn": drawn, "count": len(drawn)}
+
+def _clean_top_line(offsets, values, min_depth: float = 0.03,
+                    max_width: float = 0.35, vertical: float = 1.0,
+                    min_end_drop: float = 0.03):
+    """Remove end faces (near-vertical) and narrow spikes from a top line."""
+    x = np.asarray(offsets, float)
+    z = np.asarray(values, float)
+    n = x.size
+    if n < 5:
+        return x, z.copy()
+    keep = np.isfinite(z)
+
+    def slope(i, j):
+        dx = x[i] - x[j]
+        return abs((z[i] - z[j]) / dx) if abs(dx) > 1e-9 else np.inf
+
+    for i in range(n - 2, 0, -1):
+        if not (keep[i] and keep[i + 1]):
+            continue
+        dz = z[i + 1] - z[i]
+        if (dz <= -min_end_drop and slope(i + 1, i) > vertical
+                and (x[n - 1] - x[i]) <= 0.8):
+            keep[i + 1:] = False
+            break
+    for i in range(1, n - 1):
+        if not (keep[i] and keep[i - 1]):
+            continue
+        dz = z[i] - z[i - 1]
+        if (dz >= min_end_drop and slope(i, i - 1) > vertical
+                and (x[i] - x[0]) <= 0.8):
+            keep[:i] = False
+            break
+    idx = np.flatnonzero(keep)
+    remove = []
+    for k in range(1, len(idx) - 1):
+        a, b, c = idx[k - 1], idx[k], idx[k + 1]
+        depth = min(z[a], z[c]) - z[b]
+        if depth >= min_depth and (x[c] - x[a]) <= max_width:
+            remove.append(b)
+    for k in range(1, len(idx) - 2):
+        a, b, c, d = idx[k - 1], idx[k], idx[k + 1], idx[k + 2]
+        depth = min(z[a], z[d]) - max(z[b], z[c])
+        if (depth >= min_depth and (x[d] - x[a]) <= max_width
+                and z[b] <= z[a] and z[c] <= z[d]):
+            remove.extend([b, c])
+    for r in set(remove):
+        keep[r] = False
+    if keep.sum() < 5:
+        return x, np.where(keep, z, np.nan)
+    xk = x[keep]
+    zk = z[keep]
+    cleaned = np.interp(x, xk, zk)
+    cleaned[x < xk[0]] = np.nan
+    cleaned[x > xk[-1]] = np.nan
+    return x, cleaned
