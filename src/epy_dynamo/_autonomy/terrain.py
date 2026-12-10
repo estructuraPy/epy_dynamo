@@ -1239,16 +1239,45 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
             for hatch in hatches:
                 all_segments.extend(hatch["segments"])
             zs = [v for row in all_segments for v in (row[1], row[3])]
-            zmax = max(zs)
-            crown_xs = []
-            for row in all_segments:
-                if row[1] >= zmax - 0.001:
-                    crown_xs.append(row[0])
-                if row[3] >= zmax - 0.001:
-                    crown_xs.append(row[2])
-            xc = (float(np.median(crown_xs)) if crown_xs
-                  else float(np.mean([v for row in all_segments
-                                      for v in (row[0], row[2])])))
+            zmax = float(np.percentile(zs, 99.5))
+            # eje de la lamina: etiqueta de offset 0.00 bajo la seccion.
+            import re as _re
+            axis_x = None
+            for entity in msp:
+                if entity.dxftype() not in ("TEXT", "MTEXT"):
+                    continue
+                try:
+                    text = (entity.dxf.text if entity.dxftype() == "TEXT"
+                            else entity.text)
+                    text = str(text).replace(",", ".")
+                    text = _re.sub(r"\{\\[^;]*;", "", text)
+                    text = text.replace("}", "").strip()
+                    if not _re.match(r"^-?0\.0{1,2}$", text):
+                        continue
+                    tx = float(entity.dxf.insert.x)
+                    ty = float(entity.dxf.insert.y)
+                except Exception:
+                    continue
+                if (xmin - 3000.0 <= tx <= xmax + 3000.0
+                        and ymin - 4000.0 <= ty <= ymin + 500.0):
+                    axis_x = tx
+            if axis_x is None:
+                axis_x = 0.5 * (xmin + xmax)
+                axis_z = zmax
+            else:
+                axis_z = None
+                for x1, z1, x2, z2 in all_segments:
+                    if min(x1, x2) - 1e-9 <= axis_x <= max(x1, x2) + 1e-9:
+                        if abs(x2 - x1) < 1e-9:
+                            value = max(z1, z2)
+                        else:
+                            value = z1 + (axis_x - x1) / (x2 - x1) * (z2 - z1)
+                        if axis_z is None or value > axis_z:
+                            axis_z = value
+                if axis_z is None:
+                    axis_z = zmax
+            xc = axis_x
+            zmax = axis_z
             geometry = [[round((row[0] - xc) / 1000.0, 4),
                          round((row[1] - zmax) / 1000.0, 4),
                          round((row[2] - xc) / 1000.0, 4),
@@ -1461,6 +1490,8 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
             if inside.size:
                 span = slice(int(inside[0]), int(inside[-1]) + 1)
                 keep[span] = np.isfinite(elevations[span])
+        if keep.sum() < 5:
+            keep = np.isfinite(elevations)
         if keep.sum() < 5:
             continue
         assemblies.append({
