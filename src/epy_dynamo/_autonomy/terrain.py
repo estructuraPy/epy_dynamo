@@ -364,3 +364,49 @@ def calibrate_marks(marked_path: Path, details_path: Path, out_path: Path,
     Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
                               encoding="utf-8")
     return payload
+
+
+
+def axis_from_marks(calibration_path: Path, crown_path: Path,
+                    out_path: Path) -> dict:
+    """Apply the per-mark lateral/vertical corrections to the crown axis."""
+    calibration = json.loads(Path(calibration_path).read_text(
+        encoding="utf-8-sig"))
+    crown = json.loads(Path(crown_path).read_text(encoding="utf-8-sig"))
+    rows = [row for row in calibration.get("sections", [])
+            if row.get("dx") is not None]
+    points = np.asarray(crown.get("points", []), float)
+    if not rows or len(points) < 2:
+        payload = {"method": "crown+marks", "points": crown.get("points", []),
+                   "length": crown.get("length"), "applied": 0}
+        Path(out_path).write_text(json.dumps(payload, ensure_ascii=False,
+                                             indent=1), encoding="utf-8")
+        return payload
+    stations = np.array([float(row["station"]) for row in rows])
+    dx = np.array([float(row["dx"]) for row in rows])
+    dz = np.array([float(row["dz"]) for row in rows])
+    cumulative = np.concatenate([[0.0], np.cumsum(
+        np.linalg.norm(np.diff(points[:, :2], axis=0), axis=1))])
+    result = []
+    for i in range(len(points)):
+        station = float(cumulative[i])
+        lateral = float(np.interp(station, stations, dx))
+        vertical = float(np.interp(station, stations, dz))
+        if i < len(points) - 1:
+            tangent = points[i + 1, :2] - points[i, :2]
+        else:
+            tangent = points[i, :2] - points[i - 1, :2]
+        norm = np.linalg.norm(tangent)
+        tangent = tangent / norm if norm > 1e-9 else np.array([1.0, 0.0])
+        normal = np.array([-tangent[1], tangent[0]])
+        shifted = points[i, :2] + lateral * normal
+        z = (points[i, 2] if points.shape[1] > 2 else 0.0) + vertical
+        result.append([round(float(shifted[0]), 6), round(float(shifted[1]), 6),
+                       round(float(z), 6)])
+    length = float(np.sum(np.linalg.norm(np.diff(
+        np.array(result)[:, :2], axis=0), axis=1)))
+    payload = {"method": "crown+marks", "length": round(length, 3),
+               "points": result, "applied": len(rows)}
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return payload
