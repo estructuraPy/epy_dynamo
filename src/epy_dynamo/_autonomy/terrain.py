@@ -787,14 +787,18 @@ def evidence_calibration(marked_path: Path, full_path: Path,
 
 def cut_marked_sections(mesh_path: Path, axis_path: Path,
                         stations_path: Path, out_path: Path,
-                        half: float = 12.0, step: float = 0.05) -> dict:
+                        half: float = 12.0, step: float = 0.05,
+                        layers=("C-ROAD",)) -> dict:
     """Full-width Civil section at each marked station (all mesh layers)."""
     import numpy as np
     from epy_dynamo._autonomy import process
 
     mesh = json.loads(Path(mesh_path).read_text(encoding="utf-8-sig"))
     vertices, triangles, offset = [], [], 0
-    for layer in mesh.get("layers", {}).values():
+    for name, layer in mesh.get("layers", {}).items():
+        if layers and not any(name.upper().startswith(prefix)
+                              for prefix in layers):
+            continue
         v = np.asarray(layer.get("vertices") or [], float)
         t = np.asarray(layer.get("triangles") or [], int)
         if len(t) == 0 or len(v) == 0:
