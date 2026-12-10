@@ -440,35 +440,113 @@ class DynamoSystem:
             logs.mkdir(parents=True, exist_ok=True)
             (logs / "surface_offsets.json").write_text(
                 json.dumps(rows, ensure_ascii=False), encoding="utf-8")
-        self._notify("Producto: Revit -> Civil 3D (eje y superficie calibrados)...")
-        result = subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-File", str(run_script), "-Config", str(self.config_path),
-             "-Python", sys.executable, "-Stage", "all"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace")
-        self.status["pipeline_ok"] = result.returncode == 0
-        self.status["pipeline_log"] = (result.stdout or "")[-1500:]
-        if result.returncode != 0:
-            return {"ok": False, "error": (result.stdout or "")[-300:]}
-        self._notify("Producto: secciones y perfil...")
         slice_script = stages / "05_acabados" / "scripts" / "slice_sections.py"
         profile_script = stages / "04_perfil" / "scripts" / "profile.py"
+        details_payload = None
+        try:
+            details_payload = terrain.extract_section_details(
+                self.reference_dir, model / "section_details.json")
+            self.status["section_details"] = details_payload["count"]
+        except Exception as exc:  # noqa: BLE001
+            self.status["details_error"] = f"{type(exc).__name__}: {exc}"
+        stations_file = model / "stations_marks.json"
+        stations = []
+        try:
+            marks_doc = json.loads((model / "sections_marked.json").read_text(
+                encoding="utf-8-sig"))
+            stations = sorted({m["station"] for m in marks_doc.get("marks", [])})
+            stations_file.write_text(json.dumps({"stations": stations}),
+                                     encoding="utf-8")
+        except Exception:
+            stations = []
+        history = []
+        max_iterations = 4
+        stage = "all"
+        for iteration in range(max_iterations):
+            self._notify("Producto: iteracion %d/%d (pipeline %s)..."
+                         % (iteration + 1, max_iterations, stage))
+            result = subprocess.run(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(run_script), "-Config", str(self.config_path),
+                 "-Python", sys.executable, "-Stage", stage],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace")
+            self.status["pipeline_ok"] = result.returncode == 0
+            self.status["pipeline_log"] = (result.stdout or "")[-1500:]
+            if result.returncode != 0:
+                self.status["iterations"] = history
+                return {"ok": False, "iteration": iteration + 1,
+                        "error": (result.stdout or "")[-300:]}
+            if stations and slice_script.exists():
+                subprocess.run(
+                    [sys.executable, str(slice_script),
+                     "--probe", str(model / "axis.mesh.json"),
+                     "--axis-probe", str(model / "axis_probe.json"),
+                     "--out", str(model / "secciones_marcadas.dxf"),
+                     "--report", str(model / "secciones_marcadas.report.json"),
+                     "--sections-json", str(model / "sections_marked.json"),
+                     "--stations", str(stations_file), "--all-chains"],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace")
+            metric = None
+            if details_payload is not None and stations:
+                comp = terrain.calibrate_marks(
+                    model / "sections_marked.json",
+                    model / "section_details.json",
+                    model / ("marks_calibration_%d.json" % (iteration + 1)))
+                vals = [row["within2cm"] for row in comp["sections"]
+                        if row["within2cm"] is not None]
+                if vals:
+                    metric = {"n": len(vals), "min": min(vals),
+                              "mean": sum(vals) / len(vals)}
+                    history.append({"iteration": iteration + 1,
+                                    "stage": stage, **metric})
+                    self.status["iteration"] = history[-1]
+                    self._notify("Producto: iteracion %d min=%.1f%% mean=%.1f%%"
+                                 % (iteration + 1, 100 * metric["min"],
+                                    100 * metric["mean"]))
+            if metric is not None and metric["min"] >= 0.90:
+                break
+            if details_payload is not None and stations:
+                base_axis = (next(self.root.rglob("axis_calibrado.json"), None)
+                             or next(self.root.rglob("axis_crown.json"), None))
+                if base_axis is not None:
+                    updated = terrain.axis_from_marks(
+                        model / ("marks_calibration_%d.json" % (iteration + 1)),
+                        base_axis, model / "axis_calibrado.json")
+                    new_points = [[float(p[0]), float(p[1])]
+                                  for p in updated["points"]]
+                    if new_points:
+                        cfg = json.loads(self.config_path.read_text(
+                            encoding="utf-8-sig"))
+                        cfg.setdefault("axis", {})
+                        cfg["axis"]["method"] = "manual"
+                        cfg["axis"]["manual_points"] = new_points
+                        self.config_path.write_text(
+                            json.dumps(cfg, indent=2, ensure_ascii=False)
+                            + "\n", encoding="utf-8")
+                        probe = [["EJE", p[0], p[1], 0.0, q[0], q[1], 0.0]
+                                 for p, q in zip(new_points, new_points[1:])]
+                        (model / "axis_probe.json").write_text(
+                            json.dumps({"lines": probe}, ensure_ascii=False),
+                            encoding="utf-8")
+            stage = "tin"
+        self.status["iterations"] = history
+        self._notify("Producto: secciones 5 m y perfil...")
         sections_json = model / "sections.json"
         outputs = {}
-        for label, args in (
-            ("sections", [str(slice_script if slice_script.exists() else ""),
-                          "--probe", str(model / "axis.mesh.json"),
-                          "--axis-probe", str(model / "axis_probe.json"),
-                          "--out", str(model / "secciones_perfil.dxf"),
-                          "--report", str(model / "secciones_perfil.report.json"),
-                          "--sections-json", str(sections_json),
-                          "--interval", "5", "--all-chains"]),
-        ):
-            if not args[0]:
-                continue
-            done = subprocess.run([sys.executable, *args], capture_output=True,
-                                  text=True, encoding="utf-8", errors="replace")
-            outputs[label] = done.returncode == 0
+        if slice_script.exists():
+            done = subprocess.run(
+                [sys.executable, str(slice_script),
+                 "--probe", str(model / "axis.mesh.json"),
+                 "--axis-probe", str(model / "axis_probe.json"),
+                 "--out", str(model / "secciones_perfil.dxf"),
+                 "--report", str(model / "secciones_perfil.report.json"),
+                 "--sections-json", str(sections_json),
+                 "--interval", "5", "--all-chains"],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace")
+            outputs["sections"] = done.returncode == 0
         if profile_script.exists() and sections_json.exists():
             done = subprocess.run(
                 [sys.executable, str(profile_script),
@@ -479,10 +557,20 @@ class DynamoSystem:
                 capture_output=True, text=True, encoding="utf-8",
                 errors="replace")
             outputs["profile"] = done.returncode == 0
+        if sections_json.exists() and details_payload is not None:
+            comp = terrain.calibrate_marks(
+                sections_json, model / "section_details.json",
+                model / "marks_calibration_5m.json")
+            vals = [row["within2cm"] for row in comp["sections"]
+                    if row["within2cm"] is not None]
+            if vals:
+                self.status["delivery_5m"] = {
+                    "n": len(vals), "min": min(vals),
+                    "mean": sum(vals) / len(vals)}
         self.status["product_outputs"] = outputs
         self._notify("Producto: " + str(outputs))
         return {"ok": all(outputs.values()) if outputs else False,
-                "outputs": outputs}
+                "outputs": outputs, "iterations": history}
 
     def _write_state(self) -> None:
         """Persist the autonomous state for review."""
