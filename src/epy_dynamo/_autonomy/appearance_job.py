@@ -103,11 +103,15 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
         index_before = (appearance.index_geometry_fingerprint(old_index)
                         if old_index is not None else None)
         index_after = appearance.index_geometry_fingerprint(payload)
-        if index_before is not None and index_before != index_after:
-            return {"ok": False,
-                    "error": "el índice cambió la geometría; no se reemplaza",
-                    "index_before": index_before,
-                    "index_after": index_after}
+        index_shape = None
+        if old_index is not None:
+            index_shape = appearance.index_shape_match(old_index, payload)
+            if not index_shape["matched"]:
+                return {"ok": False,
+                        "error": "el índice cambió la forma; no se reemplaza",
+                        "index_shape": index_shape,
+                        "index_before": index_before,
+                        "index_after": index_after}
         before = None
         if out_dxf.exists():
             try:
@@ -116,10 +120,27 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
                 warnings.append(
                     f"no se pudo medir el DXF anterior: {exc}")
         after = appearance.geometry_fingerprint(new_dxf)
-        if before is not None and before["sha256"] != after["sha256"]:
-            return {"ok": False,
-                    "error": "el DXF cambió la geometría; no se reemplaza",
-                    "before": before, "after": after}
+        dxf_shape = None
+        if out_dxf.exists():
+            dxf_shape = appearance.geometry_shape_match(out_dxf, new_dxf)
+            if not dxf_shape["matched"]:
+                return {"ok": False,
+                        "error": "el DXF cambió la forma; no se reemplaza",
+                        "dxf_shape": dxf_shape,
+                        "before": before, "after": after}
+        datum_shifts = {}
+        if old_index is not None:
+            old_by = {int(s["number"]): s for s in old_index["sections"]}
+            new_by = {int(s["number"]): s for s in payload["sections"]}
+            for number in sorted(new_by):
+                if number not in old_by:
+                    continue
+                dx = (float(new_by[number]["anchor"][0])
+                      - float(old_by[number]["anchor"][0]))
+                dz = (float(new_by[number]["anchor"][1])
+                      - float(old_by[number]["anchor"][1]))
+                if abs(dx) > 1e-9 or abs(dz) > 1e-9:
+                    datum_shifts[number] = [round(dx, 4), round(dz, 4)]
         os.replace(new_index, index_path)
         os.replace(new_dxf, out_dxf)
     try:
@@ -150,7 +171,14 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
         "dxf": str(out_dxf),
         "geometry_before": before,
         "geometry_after": after,
+        "geometry_absolute_changed": (before is not None
+                                      and before["sha256"]
+                                      != after["sha256"]),
         "index_fingerprint": index_after,
+        "index_fingerprint_before": index_before,
+        "index_shape": index_shape,
+        "dxf_shape": dxf_shape,
+        "datum_shifts": datum_shifts,
         "written": written,
         "summary": summary,
         "comparison_pdf": str(pdf_path) if pdf_path is not None else None,

@@ -1419,29 +1419,27 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                     axis_x = tx
             if axis_x is None:
                 axis_x = 0.5 * (xmin + xmax)
+            axis_z = None
+            for hatch in hatches:
+                for x1, z1, x2, z2 in hatch["segments"]:
+                    if min(x1, x2) - 1e-9 <= axis_x <= max(x1, x2) + 1e-9:
+                        if abs(x2 - x1) < 1e-9:
+                            value = max(z1, z2)
+                        else:
+                            value = z1 + (axis_x - x1) / (x2 - x1) * (z2 - z1)
+                        if axis_z is None or value > axis_z:
+                            axis_z = value
+            if axis_z is None:
+                for x1, z1, x2, z2 in all_segments:
+                    if min(x1, x2) - 1e-9 <= axis_x <= max(x1, x2) + 1e-9:
+                        if abs(x2 - x1) < 1e-9:
+                            value = max(z1, z2)
+                        else:
+                            value = z1 + (axis_x - x1) / (x2 - x1) * (z2 - z1)
+                        if axis_z is None or value > axis_z:
+                            axis_z = value
+            if axis_z is None:
                 axis_z = zmax
-            else:
-                axis_z = None
-                for hatch in hatches:
-                    for x1, z1, x2, z2 in hatch["segments"]:
-                        if min(x1, x2) - 1e-9 <= axis_x <= max(x1, x2) + 1e-9:
-                            if abs(x2 - x1) < 1e-9:
-                                value = max(z1, z2)
-                            else:
-                                value = z1 + (axis_x - x1) / (x2 - x1) * (z2 - z1)
-                            if axis_z is None or value > axis_z:
-                                axis_z = value
-                if axis_z is None:
-                    for x1, z1, x2, z2 in all_segments:
-                        if min(x1, x2) - 1e-9 <= axis_x <= max(x1, x2) + 1e-9:
-                            if abs(x2 - x1) < 1e-9:
-                                value = max(z1, z2)
-                            else:
-                                value = z1 + (axis_x - x1) / (x2 - x1) * (z2 - z1)
-                            if axis_z is None or value > axis_z:
-                                axis_z = value
-                if axis_z is None:
-                    axis_z = zmax
             xc = axis_x
             zmax = axis_z
             geometry = [[round((row[0] - xc) / 1000.0, 4),
@@ -1839,30 +1837,58 @@ def top_line_diagnostic(corridor_path: Path, index_path: Path,
         mask = np.isfinite(zc) & np.isfinite(zr)
         if mask.sum() < 20:
             continue
-        a = zc - np.nanmax(zc[mask])
-        b = zr - np.nanmax(zr[mask])
+        zero_c = float(np.interp(0.0, grid[mask], zc[mask]))
+        zero_r = float(np.interp(0.0, grid[mask], zr[mask]))
+        a = zc - zero_c
+        b = zr - zero_r
         error = np.abs(a - b)
+        planter_labels = [
+            float(ann["position"][0])
+            for ann in sections[number].get("annotations") or []
+            if ann.get("kind") in ("mtext", "text")
+            and "JARDINERA" in str(ann.get("text", "")).upper()
+        ]
+        planter_bands = [(x - 1.5, x + 1.5) for x in planter_labels]
+
+        def _is_planter(offset):
+            return any(lo <= offset <= hi for lo, hi in planter_bands)
+
         steps = []
         for source, values, name in ((zc, a, "corridor"),
                                      (zr, b, "reference")):
             delta = np.diff(values[mask])
             jump_index = np.flatnonzero(np.abs(delta) > 0.05)
             for item in jump_index:
+                offset = float(grid[mask][item])
                 steps.append({
                     "line": name,
-                    "offset": round(float(grid[mask][item]), 3),
+                    "offset": round(offset, 3),
                     "step_m": round(float(delta[item]), 3),
+                    "jardinera": _is_planter(offset),
                 })
         score = float(np.mean(error[mask] <= tol))
+        center = np.abs(grid[mask]) <= 1.0
+        if center.any():
+            zc_center = np.where(center, zc[mask], -np.inf)
+            zr_center = np.where(center, zr[mask], -np.inf)
+            crown_offsets = [
+                round(float(grid[mask][np.argmax(zc_center)]), 3),
+                round(float(grid[mask][np.argmax(zr_center)]), 3),
+            ]
+        else:
+            crown_offsets = [0.0, 0.0]
         rows.append({
             "number": number,
             "label": sections[number]["label"],
-            "crown_offset": [round(float(grid[mask][np.nanargmax(zc[mask])]), 3),
-                             round(float(grid[mask][np.nanargmax(zr[mask])]), 3)],
+            "crown_offset": crown_offsets,
             "max_error_m": round(float(np.nanmax(error[mask])), 3),
             "max_error_offset": round(float(grid[mask][np.argmax(error[mask])]), 3),
             "within_2cm": round(score, 4),
             "steps": steps,
+            "steps_rodamiento": sum(1 for item in steps
+                                    if not item["jardinera"]),
+            "steps_jardinera": sum(1 for item in steps
+                                   if item["jardinera"]),
         })
     rows.sort(key=lambda row: row["number"])
     payload = {"count": len(rows), "sections": rows}
@@ -1911,8 +1937,8 @@ def render_sections_png(corridor_path: Path, index_path: Path,
         mask = np.isfinite(zc) & np.isfinite(zr)
         if mask.sum() < 20:
             continue
-        top_c = zc - np.nanmax(zc[mask])
-        top_r = zr - np.nanmax(zr[mask])
+        top_c = zc - float(np.interp(0.0, grid[mask], zc[mask]))
+        top_r = zr - float(np.interp(0.0, grid[mask], zr[mask]))
         error = np.abs(top_c - top_r)
         score = 100.0 * float(np.mean(error[mask] <= tol))
         fig, (ax_top, ax_full) = plt.subplots(
@@ -1962,7 +1988,7 @@ def render_sections_png(corridor_path: Path, index_path: Path,
 def _clean_top_line(offsets, values, min_depth: float = 0.03,
                     max_width: float = 0.35, vertical: float = 1.0,
                     min_end_drop: float = 0.03):
-    """Remove end faces (near-vertical) and narrow spikes from a top line."""
+    """Remove the section end faces from a top line (no curb peaks)."""
     x = np.asarray(offsets, float)
     z = np.asarray(values, float)
     n = x.size
@@ -2014,28 +2040,6 @@ def _clean_top_line(offsets, values, min_depth: float = 0.03,
     for position in remove:
         keep[position] = False
     idx = np.flatnonzero(keep)
-    # picos estrechos (remates de bordillo): alinearlos a la superficie
-    remove_peak = []
-    for k in range(1, len(idx) - 1):
-        i = idx[k]
-        left = None
-        right = None
-        for j in range(k - 1, -1, -1):
-            if z[idx[j]] <= z[i] - lift:
-                left = idx[j]
-                break
-        for j in range(k + 1, len(idx)):
-            if z[idx[j]] <= z[i] - lift:
-                right = idx[j]
-                break
-        if left is None or right is None:
-            continue
-        if (x[right] - x[left]) > max_width:
-            continue
-        if (z[i] - max(z[left], z[right])) >= min_depth:
-            remove_peak.append(i)
-    for position in remove_peak:
-        keep[position] = False
     if keep.sum() < 5:
         return x, np.where(keep, z, np.nan)
     xk = x[keep]

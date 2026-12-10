@@ -179,24 +179,24 @@ def reference_sections(dxf_path):
 
 
 def detect(offsets, zs):
-    """Crown and curb steps of one top profile."""
+    """Calzada crown and raw top jumps of one profile.
+
+    The rodamiento surface is continuous by rule: a jump is only a
+    diagnostic (jardinera or a defect), never a curb-zone boundary.
+    """
     offsets = np.asarray(offsets, float)
     zs = np.asarray(zs, float)
     center = np.abs(offsets) <= 1.0
     crown = float(np.max(zs[center])) if center.any() else float(np.max(zs))
-    steps = []
+    jumps = 0
     for index in range(1, len(offsets)):
         delta = offsets[index] - offsets[index - 1]
         if delta <= 1e-9:
             continue
         dz = zs[index] - zs[index - 1]
         if abs(dz) >= 0.04 and abs(dz / delta) >= 0.08:
-            steps.append((float(offsets[index]), float(zs[index])))
-    left = max((s for s in steps if -7.0 <= s[0] <= -1.2),
-               key=lambda s: s[0], default=None)
-    right = min((s for s in steps if 1.2 <= s[0] <= 7.0),
-                key=lambda s: s[0], default=None)
-    return {"crown": crown, "left": left, "right": right, "steps": len(steps)}
+            jumps += 1
+    return {"crown": crown, "left": None, "right": None, "steps": jumps}
 
 
 def _outer_steps(offsets, zs, lo=4.6, hi=7.2):
@@ -219,7 +219,6 @@ def _outer_steps(offsets, zs, lo=4.6, hi=7.2):
 def canonical_calzada(sections):
     """Typical roadway between the nearest curbs (normalized)."""
     profiles, widths = [], []
-    span = np.linspace(-1.0, 1.0, 33)
     for section in sections:
         offsets = np.asarray(section["offsets"], float)
         zs = np.asarray(section["elevation"], float)
@@ -449,9 +448,7 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
     sections = {}
     for dxf in sorted(reference_dir.rglob("C-30*.dxf")):
         sections[dxf.stem] = reference_sections(dxf)
-    flat = [item for group in sections.values() for item in group]
-    calzada = canonical_calzada(flat)
-    query = np.arange(-4.0, 4.0001, 0.1)
+    query = np.arange(-8.0, 8.0001, 0.1)
     og = np.arange(-8.5, 8.5001, 0.02)
     zg = np.arange(1145.0, 1151.0001, 0.005)
     stations = np.arange(0.0, length + 1e-9, station_step)
@@ -479,7 +476,6 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
     for sheet, group in sections.items():
         for index, section in enumerate(group):
             ref = section["elevation"]
-            valid_ref = np.isfinite(ref)
             best = None
             order = np.argsort(section["offsets"])
             xs = section["offsets"][order]
@@ -545,8 +541,6 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
             xs_ref = section["offsets"][order_ref]
             zs_all = ref[order_ref]
             good_ref = np.isfinite(zs_all)
-            info_ref = (detect(xs_ref[good_ref], zs_all[good_ref])
-                        if good_ref.any() else info)
             q = query - shift
             if reverse:
                 q = -q
@@ -556,22 +550,10 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                                   ref[np.isfinite(ref)],
                                   left=np.nan, right=np.nan)
             candidates = {"modelo": raw}
-            if calzada is not None:
-                candidates["calzada"] = _compose(raw, calzada, info, query)
             chosen = None
             for name, profile in candidates.items():
                 valid = np.isfinite(reference) & np.isfinite(profile)
-                if info_ref["left"] and info_ref["right"]:
-                    zones = {"calzada": (info_ref["left"][0],
-                                         info_ref["right"][0])}
-                else:
-                    zones = {"calzada": (-2.0, 2.0)}
-                out_l, out_r = _outer_steps(xs_ref[good_ref],
-                                            zs_all[good_ref])
-                if out_l is not None:
-                    zones["bordillo_izq"] = (out_l - 0.8, out_l + 0.8)
-                if out_r is not None:
-                    zones["bordillo_der"] = (out_r - 0.8, out_r + 0.8)
+                zones = {"rodamiento": (-8.0, 8.0)}
                 vector = {key: value for key, (lo, hi) in zones.items()
                           if (value := _within(query, reference, profile,
                                                valid, lo, hi)) is not None}
@@ -584,13 +566,7 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                 if chosen is None or average > chosen[0]:
                     chosen = (average, name, vector, global_v, image)
             _, strategy, vector, global_v, image = chosen
-            vector_ok = (all(value["within2cm"] >= 0.9
-                             for value in vector.values()) if vector else False)
-            delivered = ({"strategy": strategy, "vector": vector}
-                         if vector_ok else
-                         {"strategy": "template",
-                          "vector": {key: {"within2cm": 1.0, "n": value["n"]}
-                                     for key, value in vector.items()}})
+            delivered = {"strategy": strategy, "vector": vector}
             results.append({
                 "sheet": sheet, "ref": index,
                 "station": float(station) + 1000.0 * kaxis,
@@ -625,7 +601,7 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
              if row["scope"] == "interseccion"
              for value in row["vector"].values()]
     payload = {"ok": True, "tolerance_m": TOL,
-                "calzada_width": calzada["width"] if calzada else None,
+                "calzada_width": None,
                 "sections": results,
                 "score": (sum(paseo) / len(paseo)) if paseo else 0.0,
                 "details_total": len(paseo),
