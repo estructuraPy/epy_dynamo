@@ -119,7 +119,24 @@ class DynamoSystem:
         if zip_path.exists():
             with zipfile.ZipFile(zip_path) as archive:
                 archive.extractall(self.reference_dir)
-        sheets = sorted(str(p) for p in self.reference_dir.rglob("C-30*.dwg"))
+        rvt = next(self.reference_dir.rglob("*.rvt"), None)
+        if rvt is not None:
+            model_dir = self.root / "30_ModeloFisico"
+            model_dir.mkdir(parents=True, exist_ok=True)
+            target = model_dir / rvt.name
+            if (not target.exists()
+                    or target.stat().st_size != rvt.stat().st_size):
+                shutil.copy2(rvt, target)
+            resolved = "30_ModeloFisico/" + rvt.name
+            if self.project.get("model") != resolved:
+                self.project["model"] = resolved
+                cfg = json.loads(self.config_path.read_text(
+                    encoding="utf-8-sig"))
+                cfg.setdefault("project", {})["model"] = resolved
+                self.config_path.write_text(
+                    json.dumps(cfg, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8")
+        sheets = sorted(str(p) for p in self.reference_dir.rglob("C-*.dwg"))
         self.status["reference_sheets"] = sheets
         return sheets
 
