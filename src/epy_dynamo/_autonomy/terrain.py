@@ -1814,6 +1814,29 @@ def _clean_top_line(offsets, values, min_depth: float = 0.03,
             remove.append(i)
     for position in remove:
         keep[position] = False
+    idx = np.flatnonzero(keep)
+    # picos estrechos (remates de bordillo): alinearlos a la superficie
+    remove_peak = []
+    for k in range(1, len(idx) - 1):
+        i = idx[k]
+        left = None
+        right = None
+        for j in range(k - 1, -1, -1):
+            if z[idx[j]] <= z[i] - lift:
+                left = idx[j]
+                break
+        for j in range(k + 1, len(idx)):
+            if z[idx[j]] <= z[i] - lift:
+                right = idx[j]
+                break
+        if left is None or right is None:
+            continue
+        if (x[right] - x[left]) > max_width:
+            continue
+        if (z[i] - min(z[left], z[right])) >= min_depth:
+            remove_peak.append(i)
+    for position in remove_peak:
+        keep[position] = False
     if keep.sum() < 5:
         return x, np.where(keep, z, np.nan)
     xk = x[keep]
