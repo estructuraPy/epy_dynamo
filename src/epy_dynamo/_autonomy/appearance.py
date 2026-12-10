@@ -341,6 +341,169 @@ def index_geometry_fingerprint(payload: dict) -> str:
     return _sha(rows)
 
 
+def _section_top0(geometry) -> float:
+    """Top elevation of a section at its axis (x=0), in section meters."""
+    values = []
+    for x1, z1, x2, z2 in geometry or []:
+        if min(x1, x2) - 1e-9 <= 0.0 <= max(x1, x2) + 1e-9:
+            if abs(x2 - x1) < 1e-9:
+                values.append(max(z1, z2))
+            else:
+                values.append(z1 + (-x1) / (x2 - x1) * (z2 - z1))
+    return float(max(values)) if values else 0.0
+
+
+def index_shape_match(old: dict, new: dict, tol: float = 1e-3) -> dict:
+    """Compare index shapes with the calzada datum removed.
+
+    Pattern names, colors and solid flags are appearance metadata and are
+    intentionally ignored; only linework and fill outlines must match.
+    """
+    old_by = {int(s["number"]): s for s in old.get("sections", [])}
+    new_by = {int(s["number"]): s for s in new.get("sections", [])}
+    if set(old_by) != set(new_by):
+        return {"matched": False, "max_diff": None,
+                "reason": "section numbers differ"}
+    worst = 0.0
+    for number in sorted(new_by):
+        a = old_by[number]
+        b = new_by[number]
+        ga = a.get("geometry") or []
+        gb = b.get("geometry") or []
+        if len(ga) != len(gb):
+            return {"matched": False, "max_diff": None,
+                    "reason": f"section {number}: line count differs"}
+        ta = _section_top0(ga)
+        tb = _section_top0(gb)
+        for ra, rb in zip(ga, gb, strict=False):
+            worst = max(worst,
+                        abs(float(ra[0]) - float(rb[0])),
+                        abs(float(ra[2]) - float(rb[2])),
+                        abs((float(ra[1]) - ta) - (float(rb[1]) - tb)),
+                        abs((float(ra[3]) - ta) - (float(rb[3]) - tb)))
+        fa = a.get("fills") or []
+        fb = b.get("fills") or []
+        if len(fa) != len(fb):
+            return {"matched": False, "max_diff": None,
+                    "reason": f"section {number}: fill count differs"}
+        for fill_a, fill_b in zip(fa, fb, strict=False):
+            la = fill_a.get("loops") or []
+            lb = fill_b.get("loops") or []
+            if len(la) != len(lb):
+                return {"matched": False, "max_diff": None,
+                        "reason": f"section {number}: loop count differs"}
+            for loop_a, loop_b in zip(la, lb, strict=False):
+                if len(loop_a) != len(loop_b):
+                    return {"matched": False, "max_diff": None,
+                            "reason": f"section {number}: loop size differs"}
+                for pa, pb in zip(loop_a, loop_b, strict=False):
+                    worst = max(worst,
+                                abs(float(pa[0]) - float(pb[0])),
+                                abs((float(pa[1]) - ta)
+                                    - (float(pb[1]) - tb)))
+        if worst > tol:
+            return {"matched": False, "max_diff": round(worst, 6),
+                    "reason": f"section {number}: shape differs"}
+    return {"matched": True, "max_diff": round(worst, 6),
+            "sections": len(new_by)}
+
+
+def _dxf_shape(dxf_path: Path) -> dict:
+    import ezdxf
+
+    doc = ezdxf.readfile(str(dxf_path))
+    segments = []
+    hatches = []
+    datum_segments: dict[int, list] = {}
+    for entity in doc.modelspace():
+        try:
+            layer = str(entity.dxf.layer)
+        except Exception:
+            layer = ""
+        if layer.startswith("G-ANNO") or layer in NON_PLOT_LAYERS:
+            continue
+        if entity.dxftype() == "LINE":
+            start, end = entity.dxf.start, entity.dxf.end
+            row = int(round(-((float(start.y) + float(end.y)) / 2.0) / 30.0))
+            segment = (row, float(start.x), float(start.y),
+                       float(end.x), float(end.y))
+            segments.append(segment)
+            datum_segments.setdefault(row, []).append(segment[1:])
+        elif entity.dxftype() == "HATCH":
+            points = []
+            for path in entity.paths:
+                if hasattr(path, "vertices"):
+                    for vertex in path.vertices:
+                        points.append((float(vertex[0]), float(vertex[1])))
+                else:
+                    for edge in getattr(path, "edges", []):
+                        for key in ("start", "end"):
+                            point = getattr(edge, key, None)
+                            if point is not None:
+                                points.append((float(point[0]),
+                                               float(point[1])))
+            if not points:
+                continue
+            row = int(round(-sum(p[1] for p in points) / len(points) / 30.0))
+            hatches.append((row, points))
+            for k in range(len(points) - 1):
+                x1, y1 = points[k]
+                x2, y2 = points[k + 1]
+                datum_segments.setdefault(row, []).append(
+                    (x1, y1, x2, y2))
+    datum = {}
+    for row, segs in datum_segments.items():
+        values = []
+        for x1, y1, x2, y2 in segs:
+            if min(x1, x2) - 1e-9 <= 0.0 <= max(x1, x2) + 1e-9:
+                if abs(x2 - x1) < 1e-9:
+                    values.append(max(y1, y2))
+                else:
+                    values.append(y1 + (-x1) / (x2 - x1) * (y2 - y1))
+        datum[row] = max(values) if values else 0.0
+    lines = []
+    for row, x1, y1, x2, y2 in segments:
+        z = datum.get(row, 0.0)
+        lines.append((row, x1, y1 - z, x2, y2 - z))
+    hatch_rows = []
+    for row, points in hatches:
+        z = datum.get(row, 0.0)
+        hatch_rows.append((row, [(x, y - z) for x, y in points]))
+    return {"lines": lines, "hatches": hatch_rows}
+
+
+def geometry_shape_match(old_dxf: Path, new_dxf: Path,
+                         tol: float = 1e-3) -> dict:
+    """Compare delivery linework with the calzada datum removed."""
+    old = _dxf_shape(old_dxf)
+    new = _dxf_shape(new_dxf)
+    if len(old["lines"]) != len(new["lines"]):
+        return {"matched": False, "max_diff": None,
+                "reason": "line count differs"}
+    if len(old["hatches"]) != len(new["hatches"]):
+        return {"matched": False, "max_diff": None,
+                "reason": "hatch count differs"}
+    worst = 0.0
+    for a, b in zip(old["lines"], new["lines"], strict=False):
+        if a[0] != b[0]:
+            return {"matched": False, "max_diff": None,
+                    "reason": "line row differs"}
+        worst = max(worst, abs(a[1] - b[1]), abs(a[2] - b[2]),
+                    abs(a[3] - b[3]), abs(a[4] - b[4]))
+    for (row_a, points_a), (row_b, points_b) in zip(
+            old["hatches"], new["hatches"], strict=False):
+        if row_a != row_b or len(points_a) != len(points_b):
+            return {"matched": False, "max_diff": None,
+                    "reason": "hatch shape differs"}
+        for pa, pb in zip(points_a, points_b, strict=False):
+            worst = max(worst, abs(pa[0] - pb[0]), abs(pa[1] - pb[1]))
+        if worst > tol:
+            return {"matched": False, "max_diff": round(worst, 6),
+                    "reason": "shape differs"}
+    return {"matched": worst <= tol, "max_diff": round(worst, 6),
+            "lines": len(new["lines"]), "hatches": len(new["hatches"])}
+
+
 def geometry_fingerprint(dxf_path: Path) -> dict:
     """Hash the section linework of a delivery DXF (appearance excluded)."""
     import ezdxf

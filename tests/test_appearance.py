@@ -201,3 +201,49 @@ def test_render_sheets_pdf(tmp_path):
     doc = fitz.open(pdf)
     assert doc.page_count == 1
     doc.close()
+
+def test_index_shape_match_allows_datum_shift_only():
+    payload = _one_section_payload()
+    shifted = json.loads(json.dumps(payload))
+    for section in shifted["sections"]:
+        section["anchor"][1] -= 0.1
+        for row in section["geometry"]:
+            row[1] += 0.1
+            row[3] += 0.1
+        for fill in section["fills"]:
+            for loop in fill["loops"]:
+                for point in loop:
+                    point[1] += 0.1
+    assert appearance.index_shape_match(payload, shifted)["matched"]
+
+    recolored = json.loads(json.dumps(payload))
+    recolored["sections"][0]["fills"][0]["pattern"] = "FP_99"
+    recolored["sections"][0]["fills"][0]["color"] = 250
+    assert appearance.index_shape_match(payload, recolored)["matched"]
+
+    changed = json.loads(json.dumps(payload))
+    changed["sections"][0]["geometry"][0][1] += 0.01
+    assert not appearance.index_shape_match(payload, changed)["matched"]
+
+
+def test_geometry_shape_match_allows_datum_shift(tmp_path):
+    base = _one_section_payload()
+    shifted = json.loads(json.dumps(base))
+    for section in shifted["sections"]:
+        section["anchor"][1] -= 0.1
+        for row in section["geometry"]:
+            row[1] += 0.1
+            row[3] += 0.1
+        for fill in section["fills"]:
+            for loop in fill["loops"]:
+                for point in loop:
+                    point[1] += 0.1
+    first = tmp_path / "first.epyx"
+    second = tmp_path / "second.epyx"
+    first.write_text(json.dumps(base), encoding="utf-8")
+    second.write_text(json.dumps(shifted), encoding="utf-8")
+    first_dxf = tmp_path / "first.dxf"
+    second_dxf = tmp_path / "second.dxf"
+    terrain.write_real_sections(first, None, first_dxf)
+    terrain.write_real_sections(second, None, second_dxf)
+    assert appearance.geometry_shape_match(first_dxf, second_dxf)["matched"]

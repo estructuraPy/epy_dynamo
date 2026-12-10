@@ -399,7 +399,9 @@ def main(argv: list[str] | None = None) -> int:
         report = apply_appearance(args.appearance, render=not args.no_render)
         print("appearance: " + ("OK" if report.get("ok") else "ERROR"))
         for key in ("error", "geometry_before", "geometry_after",
-                    "written", "comparison_pdf", "kepy", "warnings"):
+                    "geometry_absolute_changed", "index_shape", "dxf_shape",
+                    "datum_shifts", "written", "comparison_pdf",
+                    "sheets_pdf", "kepy", "warnings"):
             if key in report:
                 print(f"  {key}: {report[key]}")
         return 0 if report.get("ok") else 1
