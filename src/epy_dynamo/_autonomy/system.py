@@ -491,6 +491,14 @@ class DynamoSystem:
             self.status["section_details"] = details_payload["count"]
         except Exception as exc:  # noqa: BLE001
             self.status["details_error"] = f"{type(exc).__name__}: {exc}"
+        full_payload = None
+        try:
+            full_payload = terrain.extract_full_sections(
+                self.reference_dir, work / "full_sections.json")
+            self.status["full_sections"] = full_payload["count"]
+        except Exception as exc:  # noqa: BLE001
+            self.status["full_sections_error"] = (f"{type(exc).__name__}: "
+                                                  f"{exc}")
         stations_file = work / "stations_marks.json"
         stations = []
         try:
@@ -572,8 +580,20 @@ class DynamoSystem:
                             "iteration": iteration + 1, "n": len(vals5),
                             "min": delivery_min,
                             "mean": sum(vals5) / len(vals5)}
+            full_min = None
+            if full_payload is not None and stations:
+                full_metric = terrain.compare_full_sections(
+                    work / "sections_marked.json",
+                    work / "full_sections.json",
+                    work / ("full_metric_%d.json" % (iteration + 1)))
+                full_vals = [row["score"] for row in full_metric["sections"]
+                             if row["score"] is not None]
+                if full_vals:
+                    full_min = min(full_vals)
+                    self.status["full_section_min"] = full_min
             combined = [value for value in
-                        ((metric["min"] if metric else None), delivery_min)
+                        ((metric["min"] if metric else None), delivery_min,
+                         full_min)
                         if value is not None]
             combined_min = min(combined) if combined else None
             self.status["loop_min"] = combined_min
