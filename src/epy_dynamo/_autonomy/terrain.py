@@ -465,3 +465,49 @@ def extract_full_sections(reference_dir: Path, out_path: Path) -> dict:
     Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
                               encoding="utf-8")
     return payload
+
+
+
+def write_replica_dxf(full_path: Path, marked_path: Path, out_path: Path,
+                      count: int = 6) -> dict:
+    """Overlay DXF: Civil section vs full Revit section, normalized to crown."""
+    import ezdxf
+
+    full = json.loads(Path(full_path).read_text(encoding="utf-8-sig"))
+    marked = json.loads(Path(marked_path).read_text(encoding="utf-8-sig"))
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 6
+    doc.layers.add("CIVIL", color=1)
+    doc.layers.add("REVIT", color=5)
+    doc.layers.add("TEXT", color=7)
+    msp = doc.modelspace()
+    sections = full.get("sections", [])
+    stations = marked.get("stations", [])
+    rows = []
+    for index, section in enumerate(stations[:count]):
+        chains = (section.get("layers") or {}).get("C-ROAD-____-OTLN") or []
+        points = []
+        for chain in chains:
+            points.extend(chain)
+        if len(points) < 2:
+            continue
+        zs = [p[1] for p in points]
+        zmax = max(zs)
+        y0 = -index * 25.0
+        for chain in chains:
+            pts = [(float(o), float(z - zmax) + y0) for o, z in chain]
+            if len(pts) >= 2:
+                msp.add_lwpolyline(pts, dxfattribs={"layer": "CIVIL"})
+        if index < len(sections):
+            for x1, y1, x2, y2 in sections[index]["geometry"]:
+                msp.add_line((x1, y1 + y0), (x2, y2 + y0),
+                             dxfattribs={"layer": "REVIT"})
+        msp.add_text("S%02d st=%.1f" % (index, float(section.get("station", 0.0))),
+                     dxfattribs={"height": 0.6}).set_placement((8.0, y0 + 1.5))
+        rows.append({"index": index, "station": section.get("station"),
+                     "civil_pts": len(points),
+                     "revit_lines": len(sections[index]["geometry"])
+                     if index < len(sections) else 0})
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    doc.saveas(str(out_path))
+    return {"sections": rows, "path": str(out_path)}
