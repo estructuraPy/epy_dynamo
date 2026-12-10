@@ -65,7 +65,7 @@
     "player": false
   },
   "axis": {
-    "material": "AdoquÃƒÂ­n A1",
+    "material": "Adoquín A1",
     "method": "medial_axis",
     "smooth": 3,
     "simplify": 0.05,
