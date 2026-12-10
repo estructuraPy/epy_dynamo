@@ -1320,3 +1320,33 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
     Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
                               encoding="utf-8")
     return payload["counts"]
+
+def write_corridor_request(native_path: Path, out_json: Path,
+                           alignment_name: str = "Eje_Paseo",
+                           profile_name: str = "Rasante_Paseo",
+                           max_sections: int = 0) -> dict:
+    """Emit the EPYCORRIDOR request that builds native Civil corridors."""
+    payload = json.loads(Path(native_path).read_text(encoding="utf-8-sig"))
+    alignment = payload.get("alignment") or {}
+    profile = payload.get("profile") or {}
+    assemblies = payload.get("assemblies") or []
+    sections = [{"Number": item.get("number"),
+                 "Label": item.get("label") or str(item.get("number")),
+                 "Offsets": item.get("offsets") or [],
+                 "Elevations": item.get("elevations") or []}
+                for item in assemblies]
+    request = {
+        "OutDir": str(Path(out_json).parent),
+        "Report": "corridor.report.json",
+        "AlignmentName": alignment_name,
+        "Axis": alignment.get("points") or [],
+        "ProfileName": profile_name,
+        "Stations": profile.get("stations") or [],
+        "Elevations": profile.get("elevations") or [],
+        "Sections": sections,
+        "MaxSections": max_sections,
+    }
+    Path(out_json).parent.mkdir(parents=True, exist_ok=True)
+    Path(out_json).write_text(json.dumps(request, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return {"sections": len(sections), "axis_points": len(request["Axis"])}
