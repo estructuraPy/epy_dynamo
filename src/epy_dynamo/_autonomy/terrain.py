@@ -1235,6 +1235,29 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                                 "loops": loops, "lines": pat_lines})
             if len(lines) < 5:
                 continue
+            # el "parche" (relleno de fondo de area dominante) desaparece
+            if hatches:
+                hx = [v for h in hatches for seg in h["segments"]
+                      for v in (seg[0], seg[2])]
+                hz = [v for h in hatches for seg in h["segments"]
+                      for v in (seg[1], seg[3])]
+                bbox_area = ((max(hx) - min(hx)) * (max(hz) - min(hz))
+                             if hx and hz else 0.0)
+
+                def _hatch_area(h):
+                    total = 0.0
+                    for loop in h.get("loops") or []:
+                        pts = np.asarray(loop, float)
+                        if len(pts) >= 3:
+                            xx = pts[:, 0]
+                            zz = pts[:, 1]
+                            total += 0.5 * abs(float(np.sum(
+                                xx * np.roll(zz, -1) - zz * np.roll(xx, -1))))
+                    return total
+
+                if bbox_area > 0:
+                    hatches = [h for h in hatches
+                               if _hatch_area(h) < 0.5 * bbox_area]
             all_segments = [list(row) for row in lines]
             for hatch in hatches:
                 all_segments.extend(hatch["segments"])
@@ -1833,7 +1856,7 @@ def _clean_top_line(offsets, values, min_depth: float = 0.03,
             continue
         if (x[right] - x[left]) > max_width:
             continue
-        if (z[i] - min(z[left], z[right])) >= min_depth:
+        if (z[i] - max(z[left], z[right])) >= min_depth:
             remove_peak.append(i)
     for position in remove_peak:
         keep[position] = False
