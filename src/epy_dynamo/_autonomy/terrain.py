@@ -933,40 +933,62 @@ def surface_correction(civil_path: Path, typical_path: Path,
 
 
 
-def write_real_sections(full_path: Path, stations_path: Path,
+def write_real_sections(index_path: Path, stations_path: Path | None,
                         out_dxf: Path) -> dict:
-    """Draw the COMPLETE real transverse sections (all geometry) at the marks."""
+    """Draw the COMPLETE transverse sections: outline plus material fills."""
     import ezdxf
 
-    full = json.loads(Path(full_path).read_text(encoding="utf-8-sig"))
-    sections = full.get("sections", [])
-    stations_doc = json.loads(Path(stations_path).read_text(encoding="utf-8"))
-    stations = sorted(float(v) for v in stations_doc.get("stations", []))
+    payload = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
+    sections = payload.get("sections", [])
     if not sections:
-        return {"drawn": 0}
+        return {"drawn": 0, "fills": 0}
     doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = 6
     doc.layers.add("SECCION", color=7)
-    doc.layers.add("TEXT", color=8)
+    doc.layers.add("RELLENO", color=8)
+    doc.layers.add("TEXT", color=2)
     msp = doc.modelspace()
     drawn = 0
-    for index, station in enumerate(stations):
-        section = sections[index % len(sections)]
+    fill_count = 0
+    for index, section in enumerate(sections):
         geometry = section.get("geometry") or []
         if len(geometry) < 5:
             continue
-        y0 = -index * 25.0
+        y0 = -index * 30.0
         for x1, z1, x2, z2 in geometry:
             msp.add_line((float(x1), float(z1) + y0),
-                         (float(x2), float(z2) + y0))
-        msp.add_text("S%02d st=%.2f (%s/%s, %d seg)" % (
-            index, station, section.get("file"), section.get("index"),
-            len(geometry)), dxfattribs={"height": 0.4}).set_placement(
-            (10.0, y0 + 1.2))
+                         (float(x2), float(z2) + y0),
+                         dxfattribs={"layer": "SECCION"})
+        for fill in section.get("fills") or []:
+            loops = fill.get("loops") or []
+            if not loops:
+                continue
+            color = int(fill.get("color") or 8)
+            hatch = msp.add_hatch(color=color,
+                                  dxfattribs={"layer": "RELLENO"})
+            lines = fill.get("lines") or []
+            if fill.get("solid") or not lines:
+                hatch.set_solid_fill(color=color)
+            else:
+                try:
+                    hatch.set_pattern_definition(lines, factor=1.0,
+                                                 angle=0.0)
+                except Exception:
+                    hatch.set_solid_fill(color=color)
+            for loop in loops:
+                points = [(float(x), float(z) + y0) for x, z in loop]
+                if len(points) >= 3:
+                    hatch.paths.add_polyline_path(points, is_closed=True)
+            fill_count += 1
+        msp.add_text("%s   %s   %d seg   %d rellenos" % (
+            section.get("label"), section.get("sheet"),
+            len(geometry), len(section.get("fills") or [])),
+            dxfattribs={"height": 0.5, "layer": "TEXT"}).set_placement(
+            (-2.0, y0 - 2.0))
         drawn += 1
     Path(out_dxf).parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(str(out_dxf))
-    return {"drawn": drawn, "sections": len(sections)}
+    return {"drawn": drawn, "fills": fill_count, "sections": len(sections)}
 
 def index_sections(reference_dir: Path, out_path: Path) -> dict:
     """Index every transverse section (SECCIÓN TRANSVERSAL N-N) by number.
@@ -1118,6 +1140,26 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                     continue
                 lines.append([round(x1, 3), round(y1, 3),
                               round(x2, 3), round(y2, 3)])
+            import math
+            import ezdxf.entities.boundary_paths as bpaths
+
+            def arc_points(edge, count=14):
+                cx = float(edge.center[0])
+                cy = float(edge.center[1])
+                radius = float(edge.radius)
+                start = math.radians(float(edge.start_angle))
+                end = math.radians(float(edge.end_angle))
+                if not edge.ccw:
+                    start, end = end, start
+                if end < start:
+                    end += 2.0 * math.pi
+                result = []
+                for k in range(count + 1):
+                    angle = start + (end - start) * k / count
+                    result.append((cx + radius * math.cos(angle),
+                                   cy + radius * math.sin(angle)))
+                return result
+
             hatches = []
             for entity in msp:
                 if entity.dxftype() != "HATCH":
@@ -1129,14 +1171,32 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                 if layer.startswith("G-ANNO") or layer.startswith("C-TOPO"):
                     continue
                 segments = []
+                loops = []
                 try:
-                    from ezdxf.entities.boundary_paths import LineEdge
                     for path in entity.paths:
-                        for edge in path.edges:
-                            if not isinstance(edge, LineEdge):
-                                continue
-                            segments.append([edge.start[0], edge.start[1],
-                                             edge.end[0], edge.end[1]])
+                        points = []
+                        if isinstance(path, bpaths.PolylinePath):
+                            for vertex in path.vertices:
+                                points.append((float(vertex[0]),
+                                               float(vertex[1])))
+                        else:
+                            for edge in path.edges:
+                                if isinstance(edge, bpaths.LineEdge):
+                                    a = (float(edge.start[0]),
+                                         float(edge.start[1]))
+                                    b = (float(edge.end[0]),
+                                         float(edge.end[1]))
+                                    points.extend([a, b])
+                                    segments.append([a[0], a[1], b[0], b[1]])
+                                elif isinstance(edge, bpaths.ArcEdge):
+                                    arc = arc_points(edge)
+                                    points.extend(arc)
+                                    for k in range(len(arc) - 1):
+                                        segments.append(
+                                            [arc[k][0], arc[k][1],
+                                             arc[k + 1][0], arc[k + 1][1]])
+                        if len(points) >= 3:
+                            loops.append(points)
                 except Exception:
                     continue
                 if not segments:
@@ -1151,9 +1211,26 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                     pattern = str(entity.dxf.pattern_name)
                 except Exception:
                     pattern = ""
-                hatches.append({"pattern": pattern,
-                                "segments": [[round(v, 3) for v in seg]
-                                             for seg in segments]})
+                solid = pattern.upper() == "SOLID" or entity.pattern is None
+                pat_lines = []
+                if not solid and entity.pattern is not None:
+                    try:
+                        for line in entity.pattern.lines:
+                            pat_lines.append(line.as_list())
+                    except Exception:
+                        pat_lines = []
+                try:
+                    color = int(entity.dxf.color)
+                except Exception:
+                    color = 7
+                if color in (0, 256):
+                    try:
+                        color = int(msp.doc.layers.get(layer).color)
+                    except Exception:
+                        color = 7
+                hatches.append({"pattern": pattern, "solid": solid,
+                                "color": color, "segments": segments,
+                                "loops": loops, "lines": pat_lines})
             if len(lines) < 5:
                 continue
             all_segments = [list(row) for row in lines]
@@ -1176,6 +1253,34 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                          round((row[3] - zmax) / 1000.0, 4)]
                         for row in all_segments]
             patterns = sorted({h["pattern"] for h in hatches if h["pattern"]})
+            fills = []
+            for hatch in hatches:
+                transformed_loops = []
+                for loop in hatch["loops"]:
+                    points = [[round((x - xc) / 1000.0, 4),
+                               round((z - zmax) / 1000.0, 4)]
+                              for x, z in loop]
+                    if len(points) >= 3:
+                        transformed_loops.append(points)
+                if not transformed_loops:
+                    continue
+                transformed_lines = []
+                for line in hatch["lines"]:
+                    base = line[1]
+                    offset = line[2]
+                    transformed_lines.append([
+                        float(line[0]),
+                        [round((float(base[0]) - xc) / 1000.0, 5),
+                         round((float(base[1]) - zmax) / 1000.0, 5)],
+                        [round(float(offset[0]) / 1000.0, 5),
+                         round(float(offset[1]) / 1000.0, 5)],
+                        [round(float(d) / 1000.0, 5) for d in line[3]],
+                    ])
+                fills.append({"pattern": hatch["pattern"],
+                              "solid": hatch["solid"],
+                              "color": hatch["color"],
+                              "loops": transformed_loops,
+                              "lines": transformed_lines})
             seen.add(number)
             indexed.append({
                 "number": number,
@@ -1187,6 +1292,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                 "hatches": len(hatches),
                 "patterns": patterns,
                 "geometry": geometry,
+                "fills": fills,
             })
     indexed.sort(key=lambda item: item["number"])
     nums = [item["number"] for item in indexed]
