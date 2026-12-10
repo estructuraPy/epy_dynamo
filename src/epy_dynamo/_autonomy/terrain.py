@@ -934,63 +934,159 @@ def surface_correction(civil_path: Path, typical_path: Path,
 
 
 def write_real_sections(index_path: Path, stations_path: Path | None,
-                        out_dxf: Path) -> dict:
-    """Draw the COMPLETE transverse sections: outline plus material fills."""
+                        out_dxf: Path, annotations: bool = True) -> dict:
+    """Draw the COMPLETE transverse sections with the reference appearance."""
     import ezdxf
+    from epy_dynamo._autonomy import appearance
 
+    _ = stations_path
     payload = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
     sections = payload.get("sections", [])
     if not sections:
-        return {"drawn": 0, "fills": 0}
-    doc = ezdxf.new("R2010")
+        return {"drawn": 0, "fills": 0, "annotations": 0}
+    doc = ezdxf.new("R2010", setup=True)
     doc.header["$INSUNITS"] = 6
-    doc.layers.add("SECCION", color=7)
-    doc.layers.add("RELLENO", color=8)
-    doc.layers.add("TEXT", color=2)
+    doc.header["$LWDISPLAY"] = 1
+    layers = appearance.ensure_layers(doc, payload.get("layers") or {})
     msp = doc.modelspace()
     drawn = 0
     fill_count = 0
+    annotation_count = 0
+    pattern_failures = 0
     for index, section in enumerate(sections):
         geometry = section.get("geometry") or []
         if len(geometry) < 5:
             continue
         y0 = -index * 30.0
-        for x1, z1, x2, z2 in geometry:
-            msp.add_line((float(x1), float(z1) + y0),
-                         (float(x2), float(z2) + y0),
-                         dxfattribs={"layer": "SECCION"})
         for fill in section.get("fills") or []:
             loops = fill.get("loops") or []
             if not loops:
                 continue
-            color = int(fill.get("color") or 8)
-            hatch = msp.add_hatch(color=color,
-                                  dxfattribs={"layer": "RELLENO"})
+            layer = str(fill.get("layer") or "A-DETL-GENF")
+            color = appearance._color(fill.get("color"))
+            hatch = msp.add_hatch(
+                color=color,
+                dxfattribs={"layer": layer,
+                            "lineweight": appearance._lineweight(
+                                fill.get("lineweight"))})
             lines = fill.get("lines") or []
             if fill.get("solid") or not lines:
                 hatch.set_solid_fill(color=color)
             else:
+                definition = appearance.translate_pattern_definition(
+                    lines, y0)
                 try:
                     hatch.set_pattern_fill(
                         str(fill.get("pattern") or "ANSI31"),
-                        color=color, angle=0.0, scale=1.0,
-                        definition=lines)
+                        color=color,
+                        angle=float(fill.get("angle") or 0.0),
+                        scale=float(fill.get("scale") or 1.0),
+                        definition=definition)
                 except Exception:
                     hatch.set_solid_fill(color=color)
+                    pattern_failures += 1
             for loop in loops:
                 points = [(float(x), float(z) + y0) for x, z in loop]
                 if len(points) >= 3:
                     hatch.paths.add_polyline_path(points, is_closed=True)
             fill_count += 1
-        msp.add_text("%s   %s   %d seg   %d rellenos" % (
-            section.get("label"), section.get("sheet"),
-            len(geometry), len(section.get("fills") or [])),
-            dxfattribs={"height": 0.5, "layer": "TEXT"}).set_placement(
-            (-2.0, y0 - 2.0))
+        styles = section.get("geometry_styles") or []
+        for position, row in enumerate(geometry):
+            layer = styles[position] if position < len(styles) else \
+                "A-DETL-THIN"
+            msp.add_line(
+                (float(row[0]), float(row[1]) + y0),
+                (float(row[2]), float(row[3]) + y0),
+                dxfattribs={"layer": layer or "A-DETL-THIN",
+                            "color": 256, "lineweight": -1})
+        if annotations:
+            for record in section.get("annotations") or []:
+                if _write_annotation(msp, record, y0):
+                    annotation_count += 1
+        xs = [v for row in geometry for v in (row[0], row[2])]
+        zs = [v for row in geometry for v in (row[1], row[3])]
+        title = "SECCIÓN TRANSVERSAL %s" % (
+            section.get("label") or section.get("number"))
+        msp.add_text(
+            title,
+            dxfattribs={"height": 0.14, "layer": "G-ANNO-TTLB",
+                        "color": 256, "lineweight": -1}).set_placement(
+            (min(xs), max(zs) + y0 + 0.22))
+        msp.add_text(
+            "%s   %s   %d seg   %d rellenos" % (
+                section.get("label"), section.get("sheet"),
+                len(geometry), len(section.get("fills") or [])),
+            dxfattribs={"height": 0.07, "layer": "G-ANNO-NPLT",
+                        "color": 256, "lineweight": -1}).set_placement(
+            (min(xs), y0 - 2.45))
         drawn += 1
     Path(out_dxf).parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(str(out_dxf))
-    return {"drawn": drawn, "fills": fill_count, "sections": len(sections)}
+    return {"drawn": drawn, "fills": fill_count,
+            "annotations": annotation_count,
+            "pattern_failures": pattern_failures,
+            "sections": len(sections), "layers": len(layers)}
+
+
+def _write_annotation(msp, record: dict, y0: float) -> bool:
+    """Draw one section-relative annotation record."""
+    kind = str(record.get("kind") or "")
+    layer = str(record.get("layer") or "G-ANNO-DIMS")
+    color = int(record.get("color") or 256)
+    if color == 0:
+        color = 256
+    lineweight = int(record.get("lineweight") or -1)
+    if lineweight == -2:
+        lineweight = -1
+    if kind == "line":
+        points = record.get("points") or []
+        if len(points) < 4:
+            return False
+        msp.add_line(
+            (float(points[0]), float(points[1]) + y0),
+            (float(points[2]), float(points[3]) + y0),
+            dxfattribs={"layer": layer, "color": color,
+                        "lineweight": lineweight})
+        return True
+    if kind in ("text", "mtext"):
+        position = record.get("position") or []
+        if len(position) < 2:
+            return False
+        height = float(record.get("height") or 0.1)
+        rotation = float(record.get("rotation") or 0.0)
+        text = str(record.get("text") or "")
+        if kind == "text":
+            entity = msp.add_text(
+                text,
+                dxfattribs={"height": height, "rotation": rotation,
+                            "layer": layer, "color": color,
+                            "lineweight": lineweight})
+            entity.set_placement(
+                (float(position[0]), float(position[1]) + y0))
+            return True
+        entity = msp.add_mtext(
+            text,
+            dxfattribs={"char_height": height, "layer": layer,
+                        "color": color, "lineweight": lineweight})
+        entity.set_location(
+            (float(position[0]), float(position[1]) + y0),
+            rotation=rotation,
+            attachment_point=int(record.get("attachment") or 1))
+        return True
+    if kind == "hatch":
+        loops = record.get("loops") or []
+        if not loops:
+            return False
+        hatch = msp.add_hatch(
+            color=color,
+            dxfattribs={"layer": layer, "lineweight": lineweight})
+        hatch.set_solid_fill(color=color)
+        for loop in loops:
+            points = [(float(x), float(z) + y0) for x, z in loop]
+            if len(points) >= 3:
+                hatch.paths.add_polyline_path(points, is_closed=True)
+        return True
+    return False
 
 def index_sections(reference_dir: Path, out_path: Path) -> dict:
     """Index every transverse section (SECCIÓN TRANSVERSAL N-N) by number.
@@ -1001,6 +1097,9 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
     """
     import re
     import ezdxf
+    from epy_dynamo._autonomy import appearance
+
+    layer_table: dict[str, dict] = {}
 
     def frame_pairs(msp):
         rows = []
@@ -1077,6 +1176,10 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
         except Exception:
             continue
         msp = doc.modelspace()
+        for layer in doc.layers:
+            name = str(layer.dxf.name)
+            if name not in layer_table:
+                layer_table[name] = appearance.layer_style(layer)
         frames = frame_pairs(msp)
         if not frames:
             continue
@@ -1094,6 +1197,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
             grouped.setdefault(number, []).extend(
                 block_segments(doc, entity.dxf.name, off))
         taken = set()
+        sheet_sections = []
         for number in sorted(grouped):
             if number in seen:
                 continue
@@ -1119,6 +1223,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
             taken.add(best)
             xmin, xmax, ymin, ymax = frames[best]
             lines = []
+            line_layers = []
             for entity in msp:
                 if entity.dxftype() != "LINE":
                     continue
@@ -1142,6 +1247,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                     continue
                 lines.append([round(x1, 3), round(y1, 3),
                               round(x2, 3), round(y2, 3)])
+                line_layers.append(layer)
             import math
             import ezdxf.entities.boundary_paths as bpaths
 
@@ -1230,9 +1336,23 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                         color = int(msp.doc.layers.get(layer).color)
                     except Exception:
                         color = 7
+                try:
+                    scale = float(entity.dxf.get("pattern_scale", 1.0))
+                except Exception:
+                    scale = 1.0
+                try:
+                    angle = float(entity.dxf.get("pattern_angle", 0.0))
+                except Exception:
+                    angle = 0.0
+                try:
+                    lineweight = int(entity.dxf.get("lineweight", -1))
+                except Exception:
+                    lineweight = -1
                 hatches.append({"pattern": pattern, "solid": solid,
                                 "color": color, "segments": segments,
-                                "loops": loops, "lines": pat_lines})
+                                "loops": loops, "lines": pat_lines,
+                                "layer": layer, "scale": scale,
+                                "angle": angle, "lineweight": lineweight})
             if len(lines) < 5:
                 continue
             # el "parche" (relleno de fondo de area dominante) desaparece
@@ -1259,8 +1379,14 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                     hatches = [h for h in hatches
                                if _hatch_area(h) < 0.5 * bbox_area]
             all_segments = [list(row) for row in lines]
+            geometry_styles = list(line_layers)
             for hatch in hatches:
                 all_segments.extend(hatch["segments"])
+                geometry_styles.extend(["A-DETL-THIN"]
+                                       * len(hatch["segments"]))
+            while len(geometry_styles) < len(all_segments):
+                geometry_styles.append("A-DETL-THIN")
+            geometry_styles = geometry_styles[:len(all_segments)]
             zs = [v for row in all_segments for v in (row[1], row[3])]
             hatch_z = [v for hatch in hatches for seg in hatch["segments"]
                        for v in (seg[1], seg[3])]
@@ -1346,9 +1472,13 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                               "solid": hatch["solid"],
                               "color": hatch["color"],
                               "loops": transformed_loops,
-                              "lines": transformed_lines})
+                              "lines": transformed_lines,
+                              "layer": hatch["layer"],
+                              "scale": hatch["scale"],
+                              "angle": hatch["angle"],
+                              "lineweight": hatch["lineweight"]})
             seen.add(number)
-            indexed.append({
+            sheet_sections.append({
                 "number": number,
                 "label": "%d-%d" % (number, number),
                 "sheet": dxf_path.stem,
@@ -1359,13 +1489,20 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                 "hatches": len(hatches),
                 "patterns": patterns,
                 "geometry": geometry,
+                "geometry_styles": geometry_styles,
                 "fills": fills,
+                "annotations": [],
             })
+        annotations = appearance.collect_annotations(msp, sheet_sections)
+        for section in sheet_sections:
+            section["annotations"] = annotations.get(section["number"], [])
+        indexed.extend(sheet_sections)
     indexed.sort(key=lambda item: item["number"])
     nums = [item["number"] for item in indexed]
     gaps = [n for n in range(1, (max(nums) if nums else 0) + 1)
             if n not in nums]
     payload = {"count": len(indexed), "numbers": nums, "gaps": gaps,
+               "layers": appearance.finalize_layer_table(layer_table),
                "sections": indexed}
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
@@ -1568,17 +1705,47 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
 def write_corridor_request(native_path: Path, out_json: Path,
                            alignment_name: str = "Eje_Paseo",
                            profile_name: str = "Rasante_Paseo",
-                           max_sections: int = 0) -> dict:
-    """Emit the EPYCORRIDOR request that builds native Civil corridors."""
+                           max_sections: int = 0,
+                           index_path: Path | None = None) -> dict:
+    """Emit the EPYCORRIDOR request that builds native Civil corridors.
+
+    If ``index_path`` is given, each section also carries its material
+    polygons (the fills) so Civil builds the corridor with the material
+    shapes, not only the silhouette.
+    """
     payload = json.loads(Path(native_path).read_text(encoding="utf-8-sig"))
     alignment = payload.get("alignment") or {}
     profile = payload.get("profile") or {}
     assemblies = payload.get("assemblies") or []
-    sections = [{"Number": item.get("number"),
-                 "Label": item.get("label") or str(item.get("number")),
-                 "Offsets": item.get("offsets") or [],
-                 "Elevations": item.get("elevations") or []}
-                for item in assemblies]
+    material_fills: dict[int, list] = {}
+    if index_path is not None and Path(index_path).exists():
+        index_doc = json.loads(
+            Path(index_path).read_text(encoding="utf-8-sig"))
+        for item in index_doc.get("sections", []):
+            fills = []
+            for fill in item.get("fills") or []:
+                loops = fill.get("loops") or []
+                if not loops:
+                    continue
+                outer = max(loops, key=len)
+                if len(outer) >= 3:
+                    fills.append({
+                        "Pattern": fill.get("pattern") or "SOLID",
+                        "Points": [[round(float(px), 4), round(float(pz), 4)]
+                                   for px, pz in outer],
+                    })
+            material_fills[int(item.get("number"))] = fills
+    sections = []
+    for item in assemblies:
+        number = item.get("number")
+        sections.append({
+            "Number": number,
+            "Label": item.get("label") or str(number),
+            "Offsets": item.get("offsets") or [],
+            "Elevations": item.get("elevations") or [],
+            "Materials": material_fills.get(int(number), [])
+            if number is not None else [],
+        })
     request = {
         "OutDir": str(Path(out_json).parent),
         "Report": "corridor.report.json",

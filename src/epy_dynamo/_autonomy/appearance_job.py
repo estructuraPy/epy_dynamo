@@ -1,0 +1,167 @@
+"""Rebuild the delivery DXF with the reference sheet appearance."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from epy_dynamo._autonomy import appearance, terrain
+from epy_dynamo._core._config import open_config
+
+STAGE = "secciones"
+DELIVERABLES = (
+    "30_ModeloFisico/SECCIONES_REALES_ENTREGA.dxf",
+    "30_ModeloFisico/.work/sections_index.epyx",
+    "30_ModeloFisico/.work/civil_native.epyx",
+    "30_ModeloFisico/.work/axis_crown.epyx",
+    "30_ModeloFisico/.work/corridor_acceptance.epyx",
+)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _root(config) -> Path:
+    root = Path(str(config.project.root or ""))
+    if not root.is_absolute():
+        root = config.config_path.parent / root
+    return root
+
+
+def _update_state(root: Path, files: list[Path]) -> None:
+    path = root / ".epy_autonomy" / "state.json"
+    state = {}
+    if path.exists():
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            state = {}
+    existing = [str(item) for item in files if item.exists()]
+    state[STAGE] = {
+        "delivered": existing,
+        "sha256": {item: _sha256(Path(item)) for item in existing},
+        "integrated": False,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, indent=1, ensure_ascii=False),
+                    encoding="utf-8")
+
+
+def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
+    """Regenerate the delivery DXF/index with the Revit sheet appearance."""
+    config = open_config(config_path)
+    root = _root(config)
+    model = root / "30_ModeloFisico"
+    work = model / ".work"
+    reference_dir = root / "60_Dibujo" / "referencia"
+    index_path = work / "sections_index.epyx"
+    out_dxf = model / "SECCIONES_REALES_ENTREGA.dxf"
+    report_path = work / "appearance.epyx"
+    comparison = model / "comparacion" / "COMPARACION_APARIENCIA.pdf"
+    if not reference_dir.exists():
+        return {"ok": False,
+                "error": "no existe la carpeta de referencia: %s"
+                         % reference_dir}
+    work.mkdir(parents=True, exist_ok=True)
+    model.mkdir(parents=True, exist_ok=True)
+    warnings: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="epy_dynamo_appearance_") as tmp:
+        backup = Path(tmp)
+        old_index = None
+        old_dxf = None
+        if index_path.exists():
+            shutil.copy2(index_path, backup / index_path.name)
+            old_index = json.loads(index_path.read_text(encoding="utf-8-sig"))
+        if out_dxf.exists():
+            shutil.copy2(out_dxf, backup / out_dxf.name)
+        new_index = backup / index_path.name
+        new_dxf = backup / out_dxf.name
+        try:
+            terrain.index_sections(reference_dir, new_index)
+            payload = json.loads(new_index.read_text(encoding="utf-8-sig"))
+            written = terrain.write_real_sections(new_index, None, new_dxf)
+        except Exception as exc:  # noqa: BLE001 - reported to the caller
+            return {"ok": False, "error": "%s: %s"
+                    % (type(exc).__name__, exc)}
+        index_before = (appearance.index_geometry_fingerprint(old_index)
+                        if old_index is not None else None)
+        index_after = appearance.index_geometry_fingerprint(payload)
+        if index_before is not None and index_before != index_after:
+            return {"ok": False,
+                    "error": "el índice cambió la geometría; no se reemplaza",
+                    "index_before": index_before,
+                    "index_after": index_after}
+        before = None
+        if out_dxf.exists():
+            try:
+                before = appearance.geometry_fingerprint(out_dxf)
+            except Exception as exc:  # noqa: BLE001 - old file is evidence
+                warnings.append("no se pudo medir el DXF anterior: %s" % exc)
+        after = appearance.geometry_fingerprint(new_dxf)
+        if before is not None and before["sha256"] != after["sha256"]:
+            return {"ok": False,
+                    "error": "el DXF cambió la geometría; no se reemplaza",
+                    "before": before, "after": after}
+        os.replace(new_index, index_path)
+        os.replace(new_dxf, out_dxf)
+    try:
+        import ezdxf
+
+        summary = appearance.summarize(ezdxf.readfile(str(out_dxf)))
+    except Exception as exc:  # noqa: BLE001 - report is best effort
+        summary = {"error": "%s: %s" % (type(exc).__name__, exc)}
+    pdf_path = None
+    if render:
+        try:
+            from epy_dynamo._autonomy import appearance_render
+
+            pdf_path = appearance_render.render_comparison_pdf(
+                index_path, out_dxf, reference_dir, comparison)
+        except Exception as exc:  # noqa: BLE001 - rendering is evidence only
+            warnings.append("no se pudo renderizar el PDF comparativo: %s"
+                            % exc)
+    files = [root / item for item in DELIVERABLES]
+    _update_state(root, files)
+    version = None
+    try:
+        from epy_dynamo._autonomy.versioning import ProjectVersions
+
+        snapshot_files = [str(root / item) for item in DELIVERABLES]
+        snapshot_files.append(str(report_path))
+        if pdf_path is not None:
+            snapshot_files.append(str(pdf_path))
+        version = ProjectVersions(root).snapshot(STAGE, snapshot_files)
+    except Exception as exc:  # noqa: BLE001 - versioning is best effort
+        warnings.append("no se pudo guardar el snapshot kepy: %s" % exc)
+    report = {
+        "stage": STAGE,
+        "generated_at": _now(),
+        "index": str(index_path),
+        "dxf": str(out_dxf),
+        "geometry_before": before,
+        "geometry_after": after,
+        "index_fingerprint": index_after,
+        "written": written,
+        "summary": summary,
+        "comparison_pdf": str(pdf_path) if pdf_path is not None else None,
+        "kepy": version,
+        "warnings": warnings,
+    }
+    report_path.write_text(
+        json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True, **report}
