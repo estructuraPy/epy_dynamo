@@ -1239,7 +1239,9 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
             for hatch in hatches:
                 all_segments.extend(hatch["segments"])
             zs = [v for row in all_segments for v in (row[1], row[3])]
-            zmax = float(np.percentile(zs, 99.5))
+            hatch_z = [v for hatch in hatches for seg in hatch["segments"]
+                       for v in (seg[1], seg[3])]
+            zmax = max(hatch_z) if hatch_z else float(np.percentile(zs, 99.5))
             # eje de la lamina: etiqueta de offset 0.00 bajo la seccion.
             import re as _re
             axis_x = None
@@ -1266,14 +1268,24 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                 axis_z = zmax
             else:
                 axis_z = None
-                for x1, z1, x2, z2 in all_segments:
-                    if min(x1, x2) - 1e-9 <= axis_x <= max(x1, x2) + 1e-9:
-                        if abs(x2 - x1) < 1e-9:
-                            value = max(z1, z2)
-                        else:
-                            value = z1 + (axis_x - x1) / (x2 - x1) * (z2 - z1)
-                        if axis_z is None or value > axis_z:
-                            axis_z = value
+                for hatch in hatches:
+                    for x1, z1, x2, z2 in hatch["segments"]:
+                        if min(x1, x2) - 1e-9 <= axis_x <= max(x1, x2) + 1e-9:
+                            if abs(x2 - x1) < 1e-9:
+                                value = max(z1, z2)
+                            else:
+                                value = z1 + (axis_x - x1) / (x2 - x1) * (z2 - z1)
+                            if axis_z is None or value > axis_z:
+                                axis_z = value
+                if axis_z is None:
+                    for x1, z1, x2, z2 in all_segments:
+                        if min(x1, x2) - 1e-9 <= axis_x <= max(x1, x2) + 1e-9:
+                            if abs(x2 - x1) < 1e-9:
+                                value = max(z1, z2)
+                            else:
+                                value = z1 + (axis_x - x1) / (x2 - x1) * (z2 - z1)
+                            if axis_z is None or value > axis_z:
+                                axis_z = value
                 if axis_z is None:
                     axis_z = zmax
             xc = axis_x
@@ -1430,6 +1442,14 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
         geometry = section.get("geometry") or []
         if len(geometry) < 5:
             continue
+        structure = []
+        for fill in section.get("fills") or []:
+            for loop in fill.get("loops") or []:
+                for k in range(len(loop) - 1):
+                    structure.append([loop[k][0], loop[k][1],
+                                      loop[k + 1][0], loop[k + 1][1]])
+        if len(structure) >= 5:
+            geometry = structure
         xs = [v for row in geometry for v in (row[0], row[2])]
         lo, hi = min(xs), max(xs)
         offsets = np.arange(lo, hi + step * 0.5, step)
