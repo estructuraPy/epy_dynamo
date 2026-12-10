@@ -73,6 +73,7 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
     out_dxf = model / "SECCIONES_REALES_ENTREGA.dxf"
     report_path = work / "appearance.epyx"
     comparison = model / "comparacion" / "COMPARACION_APARIENCIA.pdf"
+    sheets_pdf = model / "PLANOS_SECCIONES.pdf"
     if not reference_dir.exists():
         return {
             "ok": False,
@@ -127,15 +128,18 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
     except Exception as exc:  # noqa: BLE001 - report is best effort
         summary = {"error": f"{type(exc).__name__}: {exc}"}
     pdf_path = None
+    sheets_path = None
     if render:
         try:
             from epy_dynamo._autonomy import appearance_render
 
             pdf_path = appearance_render.render_comparison_pdf(
                 index_path, out_dxf, reference_dir, comparison)
+            sheets_path = appearance_render.render_sheets_pdf(
+                index_path, out_dxf, sheets_pdf)
         except Exception as exc:  # noqa: BLE001 - rendering is evidence only
             warnings.append(
-                f"no se pudo renderizar el PDF comparativo: {exc}")
+                f"no se pudieron renderizar los PDF de apariencia: {exc}")
     files = [root / item for item in DELIVERABLES]
     _update_state(root, files)
     version = None
@@ -145,6 +149,8 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
         snapshot_files = [str(root / item) for item in DELIVERABLES]
         if pdf_path is not None:
             snapshot_files.append(str(pdf_path))
+        if sheets_path is not None:
+            snapshot_files.append(str(sheets_path))
         version = ProjectVersions(root).snapshot(STAGE, snapshot_files)
     except Exception as exc:  # noqa: BLE001 - versioning is best effort
         warnings.append(f"no se pudo guardar el snapshot kepy: {exc}")
@@ -159,6 +165,7 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
         "written": written,
         "summary": summary,
         "comparison_pdf": str(pdf_path) if pdf_path is not None else None,
+        "sheets_pdf": str(sheets_path) if sheets_path is not None else None,
         "kepy": version,
         "warnings": warnings,
     }
