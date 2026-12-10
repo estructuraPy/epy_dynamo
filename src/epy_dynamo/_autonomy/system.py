@@ -263,6 +263,10 @@ class DynamoSystem:
                                        if path.exists()])
         except Exception:  # noqa: BLE001 - versionado opcional
             pass
+        try:
+            self.status["product"] = self.build_product()
+        except Exception as exc:  # noqa: BLE001 - product is reported
+            self.status["product_error"] = f"{type(exc).__name__}: {exc}"
         self.status.setdefault("history", []).append({
             "cycle": len(self.status["history"]) + 1,
             "score": self.status.get("score"),
@@ -338,6 +342,106 @@ class DynamoSystem:
         report["details_total"] = len(paseo)
         report["details_passed"] = sum(1 for value in paseo if value >= 0.9)
         return True
+
+    def build_product(self) -> dict:
+        """Run the Civil product chain with the calibrated axis and surface."""
+        model = self.root / "30_ModeloFisico"
+        paths = self.config.get("paths", {})
+        stages = Path(str(paths.get("graphs", "")))
+        scripts = Path(str(paths.get("scripts", "")))
+        run_script = scripts / "run_pipeline.ps1"
+        if not run_script.exists():
+            return {"ok": False, "error": "run_pipeline.ps1 no encontrado"}
+        axis_paths = list(self.root.rglob("axis_points.json"))
+        app_axis = next(self.root.rglob("eje_suave_axis.json"), None)
+        proposal = next(self.root.rglob("axis_recalibrado.json"), None)
+        corrected = None
+        if axis_paths and app_axis and proposal:
+            import numpy as np
+            derived = np.asarray(json.loads(axis_paths[0].read_text(
+                encoding="utf-8-sig"))["points"], float)
+            base = np.asarray(json.loads(app_axis.read_text(
+                encoding="utf-8-sig")).get("puntos", []), float)[:, :2]
+            prop = np.asarray(json.loads(proposal.read_text(
+                encoding="utf-8-sig")).get("points", []), float)[:, :2]
+            if len(base) and len(prop) == len(base):
+                delta = prop - base
+                corrected = []
+                for point in derived:
+                    index = int(np.argmin(
+                        np.linalg.norm(base - point, axis=1)))
+                    corrected.append([round(float(point[0] + delta[index][0]), 6),
+                                      round(float(point[1] + delta[index][1]), 6)])
+        if corrected:
+            cfg = json.loads(self.config_path.read_text(encoding="utf-8-sig"))
+            cfg.setdefault("axis", {})
+            cfg["axis"]["method"] = "manual"
+            cfg["axis"]["manual_points"] = corrected
+            self.config_path.write_text(
+                json.dumps(cfg, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8")
+            probe_lines = [["EJE", p[0], p[1], 0.0, q[0], q[1], 0.0]
+                           for p, q in zip(corrected, corrected[1:])]
+            model.mkdir(parents=True, exist_ok=True)
+            (model / "axis_probe.json").write_text(
+                json.dumps({"lines": probe_lines}, ensure_ascii=False),
+                encoding="utf-8")
+        surface = next(self.root.rglob("surface_recalibrado.json"), None)
+        if surface is not None:
+            surf = json.loads(surface.read_text(encoding="utf-8-sig"))
+            rows = []
+            for row in surf.get("rows", []):
+                zones = [{"Lo": z["lo"], "Hi": z["hi"], "Dz": z["dz"]}
+                         for z in row.get("zones", [])]
+                if zones:
+                    rows.append({"Station": row["station"], "Zones": zones})
+            logs = self.root / "00_runs" / "logs"
+            logs.mkdir(parents=True, exist_ok=True)
+            (logs / "surface_offsets.json").write_text(
+                json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        self._notify("Producto: Revit -> Civil 3D (eje y superficie calibrados)...")
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-File", str(run_script), "-Config", str(self.config_path),
+             "-Python", sys.executable, "-Stage", "all"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.status["pipeline_ok"] = result.returncode == 0
+        self.status["pipeline_log"] = (result.stdout or "")[-1500:]
+        if result.returncode != 0:
+            return {"ok": False, "error": (result.stdout or "")[-300:]}
+        self._notify("Producto: secciones y perfil...")
+        slice_script = stages / "05_acabados" / "scripts" / "slice_sections.py"
+        profile_script = stages / "04_perfil" / "scripts" / "profile.py"
+        sections_json = model / "sections.json"
+        outputs = {}
+        for label, args in (
+            ("sections", [str(slice_script if slice_script.exists() else ""),
+                          "--probe", str(model / "axis.mesh.json"),
+                          "--axis-probe", str(model / "axis_probe.json"),
+                          "--out", str(model / "secciones_perfil.dxf"),
+                          "--report", str(model / "secciones_perfil.report.json"),
+                          "--sections-json", str(sections_json),
+                          "--interval", "5", "--all-chains"]),
+        ):
+            if not args[0]:
+                continue
+            done = subprocess.run([sys.executable, *args], capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace")
+            outputs[label] = done.returncode == 0
+        if profile_script.exists() and sections_json.exists():
+            done = subprocess.run(
+                [sys.executable, str(profile_script),
+                 "--sections", str(sections_json),
+                 "--out", str(model / "perfil_longitudinal.dxf"),
+                 "--report", str(model / "perfil_longitudinal.report.json"),
+                 "--exaggeration", "10"],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace")
+            outputs["profile"] = done.returncode == 0
+        self.status["product_outputs"] = outputs
+        self._notify("Producto: " + str(outputs))
+        return {"ok": all(outputs.values()) if outputs else False,
+                "outputs": outputs}
 
     def _write_state(self) -> None:
         """Persist the autonomous state for review."""

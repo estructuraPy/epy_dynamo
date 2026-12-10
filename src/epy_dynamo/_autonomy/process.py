@@ -354,10 +354,13 @@ def recalibrate_surface(evaluation, out_dir):
                        for key, value in item.get("vector", {}).items()}
         if not corrections:
             continue
+        zones = item.get("zones") or {}
         rows.append({"sheet": item.get("sheet"), "ref": item.get("ref"),
-                     "station": item.get("station"),
-                     "axis": item.get("axis"),
-                     "corrections_m": corrections})
+                     "station": float(item.get("axis_station",
+                                                item.get("station", 0.0))),
+                     "zones": [{"lo": float(lo), "hi": float(hi),
+                                "dz": corrections.get(key, 0.0)}
+                               for key, (lo, hi) in zones.items()]})
     if not rows:
         return None
     target = Path(out_dir) / "propuestas" / "surface_recalibrado.json"
@@ -603,6 +606,8 @@ def run_process(reference_dir, mesh_path, axis_path, out_dir,
                 "vector": vector, "global": {"vector": global_v,
                                               "image": image},
                 "delivered": delivered,
+                "zones": {key: [float(lo), float(hi)]
+                          for key, (lo, hi) in zones.items()},
             })
     for row in results:
         near = any(abs(row.get("axis_station", row["station"]) - station)
