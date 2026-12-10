@@ -455,7 +455,10 @@ def extract_full_sections(reference_dir: Path, out_path: Path) -> dict:
             xs = [v for ln in inside for v in (ln[0], ln[2])]
             ys2 = [v for ln in inside for v in (ln[1], ln[3])]
             zmax = max(ys2)
-            xc = sum(xs) / len(xs)
+            crown = [(x, z) for ln in inside
+                     for (x, z) in ((ln[0], ln[1]), (ln[2], ln[3]))]
+            crown_pts = [x for (x, z) in crown if z == zmax]
+            xc = crown_pts[0] if crown_pts else sum(xs) / len(xs)
             geometry = [[round((a - xc) / 1000.0, 4), round((b - zmax) / 1000.0, 4),
                          round((c - xc) / 1000.0, 4), round((d - zmax) / 1000.0, 4)]
                         for a, b, c, d in inside]
@@ -493,14 +496,23 @@ def write_replica_dxf(full_path: Path, marked_path: Path, out_path: Path,
             continue
         zs = [p[1] for p in points]
         zmax = max(zs)
+        crown = [p for p in points if p[1] == zmax]
+        xc = float(crown[0][0]) if crown else sum(p[0] for p in points) / len(points)
+        geox = [v for row in sections[index]["geometry"] for v in (row[0], row[2])] if index < len(sections) else [0.0]
+        geoz = [v for row in sections[index]["geometry"] for v in (row[1], row[3])] if index < len(sections) else [0.0]
+        gzmax = max(geoz)
+        gx_crown = [row[0] if row[1] == gzmax else row[2]
+                    for row in (sections[index]["geometry"] if index < len(sections) else [])
+                    if row[1] == gzmax or row[3] == gzmax]
+        xg = float(gx_crown[0]) if gx_crown else (sum(geox) / len(geox) if geox else 0.0)
         y0 = -index * 25.0
         for chain in chains:
-            pts = [(float(o), float(z - zmax) + y0) for o, z in chain]
+            pts = [(float(o - xc), float(z - zmax) + y0) for o, z in chain]
             if len(pts) >= 2:
                 msp.add_lwpolyline(pts, dxfattribs={"layer": "CIVIL"})
         if index < len(sections):
             for x1, y1, x2, y2 in sections[index]["geometry"]:
-                msp.add_line((x1, y1 + y0), (x2, y2 + y0),
+                msp.add_line((x1 - xg, y1 + y0), (x2 - xg, y2 + y0),
                              dxfattribs={"layer": "REVIT"})
         msp.add_text("S%02d st=%.1f" % (index, float(section.get("station", 0.0))),
                      dxfattribs={"height": 0.6}).set_placement((8.0, y0 + 1.5))
@@ -511,3 +523,72 @@ def write_replica_dxf(full_path: Path, marked_path: Path, out_path: Path,
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(str(out_path))
     return {"sections": rows, "path": str(out_path)}
+
+
+
+def compare_full_sections(marked_path: Path, full_path: Path, out_path: Path,
+                          cell: float = 0.02, tol: float = 0.02) -> dict:
+    """Full-section similarity: Revit pixels covered by the Civil section."""
+    import numpy as np
+    from scipy import ndimage
+
+    marked = json.loads(Path(marked_path).read_text(encoding="utf-8-sig"))
+    full = json.loads(Path(full_path).read_text(encoding="utf-8-sig"))
+    sections = full.get("sections", [])
+    results = []
+    for index, section in enumerate(marked.get("stations", [])):
+        chains = (section.get("layers") or {}).get("C-ROAD-____-OTLN") or []
+        station = section.get("station")
+        if not chains or index >= len(sections):
+            results.append({"index": index, "station": station,
+                            "score": None})
+            continue
+        points = [p for chain in chains for p in chain]
+        zmax = max(p[1] for p in points)
+        crown = [p for p in points if p[1] == zmax]
+        xc = float(crown[0][0]) if crown else sum(p[0] for p in points) / len(points)
+        geo = sections[index]["geometry"]
+        gx = [v for row in geo for v in (row[0], row[2])]
+        gz = [v for row in geo for v in (row[1], row[3])]
+        x0 = min(min(p[0] for p in points), min(gx)) - 0.5
+        x1 = max(max(p[0] for p in points), max(gx)) + 0.5
+        z0 = min(min(p[1] - zmax for p in points), min(gz)) - 0.5
+        z1 = max(0.0, max(gz)) + 0.5
+        nx = int((x1 - x0) / cell) + 1
+        nz = int((z1 - z0) / cell) + 1
+        if nx <= 0 or nz <= 0 or nx * nz > 40_000_000:
+            results.append({"index": index, "station": station, "score": None})
+            continue
+        def raster(segments):
+            mask = np.zeros((nz, nx), bool)
+            for a, b in segments:
+                steps = int(max(abs(b[0] - a[0]), abs(b[1] - a[1])) / cell) + 1
+                for k in range(steps + 1):
+                    t = k / steps
+                    x = a[0] + t * (b[0] - a[0])
+                    z = a[1] + t * (b[1] - a[1])
+                    ix = int(round((x - x0) / cell))
+                    iz = int(round((z - z0) / cell))
+                    if 0 <= ix < nx and 0 <= iz < nz:
+                        mask[iz, ix] = True
+            return mask
+        civil_segments = []
+        for chain in chains:
+            for a, b in zip(chain, chain[1:]):
+                civil_segments.append(((a[0] - xc, a[1] - zmax), (b[0] - xc, b[1] - zmax)))
+        revit_segments = [((row[0], row[1]), (row[2], row[3])) for row in geo]
+        civil = raster(civil_segments)
+        revit = raster(revit_segments)
+        if not civil.any() or not revit.any():
+            results.append({"index": index, "station": station, "score": None})
+            continue
+        distance = ndimage.distance_transform_edt(~civil) * cell
+        score = float((distance[revit] <= tol).mean())
+        results.append({"index": index, "station": station,
+                        "score": round(score, 4),
+                        "revit_px": int(revit.sum()),
+                        "civil_px": int(civil.sum())})
+    payload = {"sections": results}
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return payload
