@@ -1448,40 +1448,44 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
                 for k in range(len(loop) - 1):
                     structure.append([loop[k][0], loop[k][1],
                                       loop[k + 1][0], loop[k + 1][1]])
-        if len(structure) >= 5:
-            geometry = structure
         xs = [v for row in geometry for v in (row[0], row[2])]
         lo, hi = min(xs), max(xs)
         offsets = np.arange(lo, hi + step * 0.5, step)
-        elevations = np.full(offsets.shape, np.nan)
-        for i, offset in enumerate(offsets):
-            values = []
-            for x1, z1, x2, z2 in geometry:
-                if min(x1, x2) <= offset <= max(x1, x2):
-                    if abs(x2 - x1) < 1e-9:
-                        values.append(max(z1, z2))
-                    else:
-                        ratio = (offset - x1) / (x2 - x1)
-                        values.append(z1 + ratio * (z2 - z1))
-            if values:
-                elevations[i] = max(values)
+
+        def envelope(segments):
+            values = np.full(offsets.shape, np.nan)
+            for i, offset in enumerate(offsets):
+                found = []
+                for x1, z1, x2, z2 in segments:
+                    if min(x1, x2) <= offset <= max(x1, x2):
+                        if abs(x2 - x1) < 1e-9:
+                            found.append(max(z1, z2))
+                        else:
+                            ratio = (offset - x1) / (x2 - x1)
+                            found.append(z1 + ratio * (z2 - z1))
+                if found:
+                    values[i] = max(found)
+            return values
+
+        elevations = envelope(geometry)
+        if len(structure) >= 5:
+            base = envelope(structure)
+            near = np.where(elevations <= base + 0.25, elevations, np.nan)
+            elevations = np.where(np.isfinite(base),
+                                  np.fmax(base, near), np.nan)
         offsets, elevations = _clean_top_line(offsets, elevations)
         vertex_xs = sorted({round(float(value), 3) for row in geometry
                             for value in (row[0], row[2])})
         extras = []
-        for vertex in vertex_xs:
-            if vertex < offsets[0] or vertex > offsets[-1]:
-                continue
-            candidates = []
-            for x1, z1, x2, z2 in geometry:
-                if min(x1, x2) <= vertex <= max(x1, x2):
-                    if abs(x2 - x1) < 1e-9:
-                        candidates.append(max(z1, z2))
-                    else:
-                        ratio = (vertex - x1) / (x2 - x1)
-                        candidates.append(z1 + ratio * (z2 - z1))
-            if candidates:
-                extras.append((vertex, max(candidates)))
+        finite_env = np.isfinite(elevations)
+        if finite_env.sum() >= 2:
+            for vertex in vertex_xs:
+                if vertex < offsets[0] or vertex > offsets[-1]:
+                    continue
+                value = float(np.interp(vertex, offsets[finite_env],
+                                        elevations[finite_env]))
+                if np.isfinite(value):
+                    extras.append((vertex, value))
         if extras:
             all_x = np.r_[offsets, [item[0] for item in extras]]
             all_z = np.r_[elevations, [item[1] for item in extras]]
@@ -1789,19 +1793,27 @@ def _clean_top_line(offsets, values, min_depth: float = 0.03,
             break
     idx = np.flatnonzero(keep)
     remove = []
+    lift = 0.5 * min_depth
     for k in range(1, len(idx) - 1):
-        a, b, c = idx[k - 1], idx[k], idx[k + 1]
-        depth = min(z[a], z[c]) - z[b]
-        if depth >= min_depth and (x[c] - x[a]) <= max_width:
-            remove.append(b)
-    for k in range(1, len(idx) - 2):
-        a, b, c, d = idx[k - 1], idx[k], idx[k + 1], idx[k + 2]
-        depth = min(z[a], z[d]) - max(z[b], z[c])
-        if (depth >= min_depth and (x[d] - x[a]) <= max_width
-                and z[b] <= z[a] and z[c] <= z[d]):
-            remove.extend([b, c])
-    for r in set(remove):
-        keep[r] = False
+        i = idx[k]
+        left = None
+        right = None
+        for j in range(k - 1, -1, -1):
+            if z[idx[j]] >= z[i] + lift:
+                left = idx[j]
+                break
+        for j in range(k + 1, len(idx)):
+            if z[idx[j]] >= z[i] + lift:
+                right = idx[j]
+                break
+        if left is None or right is None:
+            continue
+        if (x[right] - x[left]) > max_width:
+            continue
+        if (min(z[left], z[right]) - z[i]) >= min_depth:
+            remove.append(i)
+    for position in remove:
+        keep[position] = False
     if keep.sum() < 5:
         return x, np.where(keep, z, np.nan)
     xk = x[keep]
