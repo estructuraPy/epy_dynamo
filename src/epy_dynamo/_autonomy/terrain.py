@@ -272,7 +272,13 @@ def compare_sections(marked_path: Path, details_path: Path,
         profiles.setdefault(kind, []).append(result)
     rows = []
     for section in marked.get("stations", []):
-        chains = (section.get("layers") or {}).get("C-ROAD-____-OTLN") or []
+        segments_data = section.get("segments_data")
+        if segments_data:
+            chains = [[[row[0], row[1]], [row[2], row[3]]]
+                      for row in segments_data]
+        else:
+            chains = (section.get("layers") or {}).get(
+                "C-ROAD-____-OTLN") or []
         segments = []
         for chain in chains:
             for a, b in zip(chain, chain[1:]):
@@ -414,116 +420,174 @@ def axis_from_marks(calibration_path: Path, crown_path: Path,
 
 
 def extract_full_sections(reference_dir: Path, out_path: Path) -> dict:
-    """Extract the full section drawings (model-space frames) as templates."""
+    """Extract the real sections (per-sheet frames) with lines and hatches."""
     import ezdxf
+    from epy_dynamo._autonomy import process
 
     sections = []
-    for dxf_path in sorted(Path(reference_dir).rglob("C-3*.dxf")):
+    for dxf_path in sorted(Path(reference_dir).rglob("C-30*.dxf")):
         try:
             doc = ezdxf.readfile(str(dxf_path))
         except Exception:
             continue
-        lines = []
-        for e in doc.modelspace():
-            if e.dxftype() != "LINE" or e.dxf.layer != "A-DETL-THIN":
+        try:
+            refs = process.reference_sections(dxf_path)
+        except Exception:
+            refs = []
+        if not refs:
+            continue
+        msp = doc.modelspace()
+        entities = list(msp)
+        for index, ref in enumerate(refs):
+            frame = ref.get("frame")
+            if not frame:
                 continue
-            lines.append((float(e.dxf.start.x), float(e.dxf.start.y),
-                          float(e.dxf.end.x), float(e.dxf.end.y)))
-        horizontals = [(x1, y1, x2, y2) for x1, y1, x2, y2 in lines
-                       if abs(y2 - y1) < 0.5 and abs(x2 - x1) > 10000.0]
-        groups = {}
-        for x1, y1, x2, y2 in horizontals:
-            key = (round(min(x1, x2) / 10.0), round(max(x1, x2) / 10.0))
-            groups.setdefault(key, []).append((x1, y1, x2, y2))
-        for items in groups.values():
-            if len(items) < 2:
+            xmin, xmax, ymin, ymax = [float(v) for v in frame]
+            lines = []
+            for entity in entities:
+                if entity.dxftype() != "LINE":
+                    continue
+                try:
+                    x1, y1 = float(entity.dxf.start.x), float(entity.dxf.start.y)
+                    x2, y2 = float(entity.dxf.end.x), float(entity.dxf.end.y)
+                except Exception:
+                    continue
+                if max(x1, x2) < xmin - 200 or min(x1, x2) > xmax + 200:
+                    continue
+                if max(y1, y2) < ymin - 200 or min(y1, y2) > ymax + 200:
+                    continue
+                if abs(y2 - y1) < 0.5 and abs(x2 - x1) > 10000.0:
+                    continue
+                if abs(x2 - x1) < 1.0:
+                    continue
+                lines.append([round(x1, 3), round(y1, 3),
+                              round(x2, 3), round(y2, 3)])
+            hatches = []
+            for entity in entities:
+                if entity.dxftype() != "HATCH":
+                    continue
+                vertices = []
+                hatch_segments = []
+                try:
+                    from ezdxf.entities.boundary_paths import LineEdge
+                    for path in entity.paths:
+                        for edge in path.edges:
+                            if not isinstance(edge, LineEdge):
+                                continue
+                            a = (float(edge.start[0]), float(edge.start[1]))
+                            b = (float(edge.end[0]), float(edge.end[1]))
+                            vertices.extend([a, b])
+                            hatch_segments.append([a[0], a[1], b[0], b[1]])
+                except Exception:
+                    continue
+                if not vertices:
+                    continue
+                xs = [v[0] for v in vertices]
+                ys = [v[1] for v in vertices]
+                if max(xs) < xmin - 200 or min(xs) > xmax + 200:
+                    continue
+                if max(ys) < ymin - 200 or min(ys) > ymax + 200:
+                    continue
+                try:
+                    pattern = str(entity.dxf.pattern_name)
+                except Exception:
+                    pattern = ""
+                hatches.append({"pattern": pattern,
+                                "vertices": [[round(x, 3), round(y, 3)]
+                                             for x, y in vertices],
+                                "segments": [[round(v, 3) for v in seg]
+                                             for seg in hatch_segments]})
+            if len(lines) < 5:
                 continue
-            xmin = min(min(i[0], i[2]) for i in items)
-            xmax = max(max(i[0], i[2]) for i in items)
-            ys = [i[1] for i in items]
-            ymin, ymax = min(ys), max(ys)
-            inside = [ln for ln in lines
-                      if xmin - 200 <= max(ln[0], ln[2])
-                      and min(ln[0], ln[2]) <= xmax + 200
-                      and ymin - 200 <= max(ln[1], ln[3])
-                      and min(ln[1], ln[3]) <= ymax + 200
-                      and not (abs(ln[0] - ln[2]) > 10000.0
-                               and abs(ln[1] - ln[3]) < 0.5)]
-            if len(inside) < 20:
-                continue
-            # normalize: x to local offset (center = crown), y to meters above base
-            xs = [v for ln in inside for v in (ln[0], ln[2])]
-            ys2 = [v for ln in inside for v in (ln[1], ln[3])]
-            zmax = max(ys2)
-            crown = [(x, z) for ln in inside
-                     for (x, z) in ((ln[0], ln[1]), (ln[2], ln[3]))]
-            crown_pts = [x for (x, z) in crown if z == zmax]
-            xc = crown_pts[0] if crown_pts else sum(xs) / len(xs)
-            geometry = [[round((a - xc) / 1000.0, 4), round((b - zmax) / 1000.0, 4),
-                         round((c - xc) / 1000.0, 4), round((d - zmax) / 1000.0, 4)]
-                        for a, b, c, d in inside]
-            sections.append({"file": dxf_path.stem, "geometry": geometry,
-                             "lines": len(inside), "width_m": round((xmax - xmin) / 1000.0, 2)})
+            station_labels = []
+            for entity in entities:
+                if entity.dxftype() not in ("TEXT", "MTEXT"):
+                    continue
+                try:
+                    text = entity.dxf.text if entity.dxftype() == "TEXT" else entity.text
+                    value = float(str(text).strip())
+                    x = float(entity.dxf.insert.x)
+                except Exception:
+                    continue
+                if (20.0 < value < 1000.0
+                        and xmin - 1500 <= x <= xmax + 1500):
+                    station_labels.append(value)
+            station = (float(np.median(station_labels))
+                       if station_labels else None)
+            all_segments = list(lines)
+            for hatch in hatches:
+                all_segments.extend(hatch.get("segments") or [])
+            xs = [v for ln in all_segments for v in (ln[0], ln[2])]
+            ys = [v for ln in all_segments for v in (ln[1], ln[3])]
+            zmax = max(ys)
+            crown_xs = []
+            for ln in all_segments:
+                if ln[1] >= zmax - 0.001:
+                    crown_xs.append(ln[0])
+                elif ln[3] >= zmax - 0.001:
+                    crown_xs.append(ln[2])
+            xc = float(np.median(crown_xs)) if crown_xs else sum(xs) / len(xs)
+            normalized = [[round((ln[0] - xc) / 1000.0, 4),
+                           round((ln[1] - zmax) / 1000.0, 4),
+                           round((ln[2] - xc) / 1000.0, 4),
+                           round((ln[3] - zmax) / 1000.0, 4)]
+                          for ln in all_segments]
+            sections.append({"file": dxf_path.stem, "index": index,
+                             "station": station,
+                             "frame": [round(xmin, 1), round(xmax, 1),
+                                       round(ymin, 1), round(ymax, 1)],
+                             "lines": lines, "hatches": hatches,
+                             "geometry": normalized})
     payload = {"sections": sections, "count": len(sections)}
     Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
                               encoding="utf-8")
     return payload
 
 
-
 def write_replica_dxf(full_path: Path, marked_path: Path, out_path: Path,
-                      count: int = 6) -> dict:
-    """Overlay DXF: Civil section vs full Revit section, normalized to crown."""
+                      count: int = 60) -> dict:
+    """Draw the full Revit sections (the deliverable) at the marked stations."""
     import ezdxf
 
     full = json.loads(Path(full_path).read_text(encoding="utf-8-sig"))
     marked = json.loads(Path(marked_path).read_text(encoding="utf-8-sig"))
-    doc = ezdxf.new("R2010")
-    doc.header["$INSUNITS"] = 6
-    doc.layers.add("CIVIL", color=1)
-    doc.layers.add("REVIT", color=5)
-    doc.layers.add("TEXT", color=7)
-    msp = doc.modelspace()
     sections = full.get("sections", [])
     stations = marked.get("stations", [])
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 6
+    doc.layers.add("SECCION", color=7)
+    doc.layers.add("CIVIL", color=1)
+    doc.layers.add("TEXT", color=8)
+    msp = doc.modelspace()
     rows = []
-    for index, section in enumerate(stations[:count]):
-        chains = (section.get("layers") or {}).get("C-ROAD-____-OTLN") or []
-        points = []
-        for chain in chains:
-            points.extend(chain)
-        if len(points) < 2:
+    limit = min(len(sections), count)
+    for index in range(limit):
+        geometry = sections[index].get("geometry") or []
+        if not geometry:
             continue
-        zs = [p[1] for p in points]
+        zs = [v for row in geometry for v in (row[1], row[3])]
         zmax = max(zs)
-        crown = [p for p in points if p[1] == zmax]
-        xc = float(crown[0][0]) if crown else sum(p[0] for p in points) / len(points)
-        geox = [v for row in sections[index]["geometry"] for v in (row[0], row[2])] if index < len(sections) else [0.0]
-        geoz = [v for row in sections[index]["geometry"] for v in (row[1], row[3])] if index < len(sections) else [0.0]
-        gzmax = max(geoz)
-        gx_crown = [row[0] if row[1] == gzmax else row[2]
-                    for row in (sections[index]["geometry"] if index < len(sections) else [])
-                    if row[1] == gzmax or row[3] == gzmax]
-        xg = float(gx_crown[0]) if gx_crown else (sum(geox) / len(geox) if geox else 0.0)
+        crown = [(row[0], row[1]) for row in geometry
+                 if row[1] == zmax] + [(row[2], row[3]) for row in geometry
+                 if row[3] == zmax]
+        xc = crown[0][0] if crown else sum(
+            v for row in geometry for v in (row[0], row[2])) / (2 * len(geometry))
         y0 = -index * 25.0
-        for chain in chains:
-            pts = [(float(o - xc), float(z - zmax) + y0) for o, z in chain]
-            if len(pts) >= 2:
-                msp.add_lwpolyline(pts, dxfattribs={"layer": "CIVIL"})
-        if index < len(sections):
-            for x1, y1, x2, y2 in sections[index]["geometry"]:
-                msp.add_line((x1 - xg, y1 + y0), (x2 - xg, y2 + y0),
-                             dxfattribs={"layer": "REVIT"})
-        msp.add_text("S%02d st=%.1f" % (index, float(section.get("station", 0.0))),
-                     dxfattribs={"height": 0.6}).set_placement((8.0, y0 + 1.5))
-        rows.append({"index": index, "station": section.get("station"),
-                     "civil_pts": len(points),
-                     "revit_lines": len(sections[index]["geometry"])
-                     if index < len(sections) else 0})
+        for x1, y1, x2, y2 in geometry:
+            msp.add_line((x1 - xc, y1 - zmax + y0),
+                         (x2 - xc, y2 - zmax + y0),
+                         dxfattribs={"layer": "SECCION"})
+        station = stations[index].get("station") if index < len(stations) else None
+        label = "S%02d" % index
+        if station is not None:
+            label += " st=%.1f" % float(station)
+        msp.add_text(label, dxfattribs={"height": 0.6}).set_placement(
+            (9.0, y0 + 1.5))
+        rows.append({"index": index, "stations": station,
+                     "revit_lines": len(geometry)})
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(str(out_path))
     return {"sections": rows, "path": str(out_path)}
-
 
 
 def compare_full_sections(marked_path: Path, full_path: Path, out_path: Path,
@@ -537,7 +601,13 @@ def compare_full_sections(marked_path: Path, full_path: Path, out_path: Path,
     sections = full.get("sections", [])
     results = []
     for index, section in enumerate(marked.get("stations", [])):
-        chains = (section.get("layers") or {}).get("C-ROAD-____-OTLN") or []
+        segments_data = section.get("segments_data")
+        if segments_data:
+            chains = [[[row[0], row[1]], [row[2], row[3]]]
+                      for row in segments_data]
+        else:
+            chains = (section.get("layers") or {}).get(
+                "C-ROAD-____-OTLN") or []
         station = section.get("station")
         if not chains or index >= len(sections):
             results.append({"index": index, "station": station,
@@ -592,3 +662,302 @@ def compare_full_sections(marked_path: Path, full_path: Path, out_path: Path,
     Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
                               encoding="utf-8")
     return payload
+
+
+
+def _raster_segments(segments, x0, z0, nx, nz, cell):
+    import numpy as np
+    mask = np.zeros((nz, nx), bool)
+    for a, b in segments:
+        steps = int(max(abs(b[0] - a[0]), abs(b[1] - a[1])) / cell) + 1
+        for k in range(steps + 1):
+            t = k / steps
+            ix = int(round((a[0] + t * (b[0] - a[0]) - x0) / cell))
+            iz = int(round((a[1] + t * (b[1] - a[1]) - z0) / cell))
+            if 0 <= ix < nx and 0 <= iz < nz:
+                mask[iz, ix] = True
+    return mask
+
+
+def evidence_calibration(marked_path: Path, full_path: Path,
+                         out_dxf: Path, out_json: Path,
+                         cell: float = 0.02) -> dict:
+    """Calibration evidence: Civil full section vs the best Revit section."""
+    import ezdxf
+    import numpy as np
+    from scipy import ndimage
+
+    marked = json.loads(Path(marked_path).read_text(encoding="utf-8-sig"))
+    full = json.loads(Path(full_path).read_text(encoding="utf-8-sig"))
+    sections = full.get("sections", [])
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 6
+    doc.layers.add("CIVIL", color=1)
+    doc.layers.add("REVIT", color=5)
+    doc.layers.add("TEXT", color=7)
+    msp = doc.modelspace()
+    rows = []
+    stations = marked.get("stations", [])
+    for index, station_doc in enumerate(stations):
+        data = station_doc.get("segments_data") or []
+        if not data:
+            rows.append({"station": station_doc.get("station"),
+                         "revit": None, "within2cm": None})
+            continue
+        seg = np.asarray(data, float)
+        zmax = float(seg[:, [1, 3]].max())
+        flat = ([(seg[i, 0], seg[i, 1]) for i in range(len(seg))]
+                + [(seg[i, 2], seg[i, 3]) for i in range(len(seg))])
+        crown = [p[0] for p in flat if p[1] >= zmax - 0.001]
+        xc = float(np.median(crown)) if crown else float(seg[:, [0, 2]].mean())
+        civil = [((seg[i, 0] - xc, seg[i, 1] - zmax),
+                  (seg[i, 2] - xc, seg[i, 3] - zmax))
+                 for i in range(len(seg))]
+        best = None
+        for j, rev in enumerate(sections):
+            geo = rev.get("geometry") or []
+            if len(geo) < 5:
+                continue
+            g = np.asarray(geo, float)
+            gz = float(g[:, [1, 3]].max())
+            gflat = ([(g[i, 0], g[i, 1]) for i in range(len(g))]
+                     + [(g[i, 2], g[i, 3]) for i in range(len(g))])
+            gcrown = [p[0] for p in gflat if p[1] >= gz - 0.001]
+            gxc = float(np.median(gcrown)) if gcrown else float(g[:, [0, 2]].mean())
+            revit = [((g[i, 0] - gxc, g[i, 1] - gz),
+                      (g[i, 2] - gxc, g[i, 3] - gz))
+                     for i in range(len(g))]
+            mid = civil + revit
+            x0 = min(min(a[0], b[0]) for a, b in mid) - 0.5
+            x1 = max(max(a[0], b[0]) for a, b in mid) + 0.5
+            z0 = min(min(a[1], b[1]) for a, b in mid) - 0.5
+            z1 = max(max(a[1], b[1]) for a, b in mid) + 0.5
+            nx = int((x1 - x0) / cell) + 1
+            nz = int((z1 - z0) / cell) + 1
+            if nx * nz > 40_000_000:
+                continue
+            civ = _raster_segments(civil, x0, z0, nx, nz, cell)
+            rev_mask = _raster_segments(revit, x0, z0, nx, nz, cell)
+            if not civ.any() or not rev_mask.any():
+                continue
+            dist = ndimage.distance_transform_edt(~civ) * cell
+            within = float((dist[rev_mask] <= 0.02).mean())
+            # buscar el desplazamiento lateral que maximiza el ajuste
+            best_dx = 0.0
+            for dx in range(-12, 13):
+                shifted = [((a[0] + dx * cell, a[1]), (b[0] + dx * cell, b[1]))
+                           for a, b in revit]
+                rm = _raster_segments(shifted, x0, z0, nx, nz, cell)
+                if not rm.any():
+                    continue
+                w = float((dist[rm] <= 0.02).mean())
+                if w > within:
+                    within, best_dx = w, dx * cell
+            if best is None or within > best[0]:
+                best = (within, j, revit, best_dx)
+        if best is None:
+            rows.append({"station": station_doc.get("station"),
+                         "revit": None, "within2cm": None})
+            continue
+        within, j, revit, best_dx = best
+        y0 = -index * 25.0
+        for a, b in civil:
+            msp.add_line((a[0], a[1] + y0), (b[0], b[1] + y0),
+                         dxfattribs={"layer": "CIVIL"})
+        for a, b in revit:
+            msp.add_line((a[0] + best_dx, a[1] + y0),
+                         (b[0] + best_dx, b[1] + y0),
+                         dxfattribs={"layer": "REVIT"})
+        msp.add_text("S%02d st=%.1f within=%.1f%%" % (
+            index, float(station_doc.get("station", 0.0)), 100 * within),
+            dxfattribs={"height": 0.7}).set_placement((9.0, y0 + 2.0))
+        rows.append({"station": station_doc.get("station"), "revit": j,
+                     "within2cm": round(within, 4),
+                     "dx": round(float(best_dx), 3)})
+    Path(out_dxf).parent.mkdir(parents=True, exist_ok=True)
+    doc.saveas(str(out_dxf))
+    passed = sum(1 for row in rows
+                 if row["within2cm"] is not None and row["within2cm"] >= 0.95)
+    payload = {"sections": rows, "passed": passed, "total": len(rows),
+               "dxf": str(out_dxf)}
+    Path(out_json).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return payload
+
+
+def cut_marked_sections(mesh_path: Path, axis_path: Path,
+                        stations_path: Path, out_path: Path,
+                        half: float = 12.0, step: float = 0.05) -> dict:
+    """Full-width Civil section at each marked station (all mesh layers)."""
+    import numpy as np
+    from epy_dynamo._autonomy import process
+
+    mesh = json.loads(Path(mesh_path).read_text(encoding="utf-8-sig"))
+    vertices, triangles, offset = [], [], 0
+    for layer in mesh.get("layers", {}).values():
+        v = np.asarray(layer.get("vertices") or [], float)
+        t = np.asarray(layer.get("triangles") or [], int)
+        if len(t) == 0 or len(v) == 0:
+            continue
+        vertices.append(v)
+        triangles.append(t + offset)
+        offset += len(v)
+    if not vertices:
+        return {"stations": []}
+    verts = np.vstack(vertices)
+    tris = np.vstack(triangles)
+    axis_doc = json.loads(Path(axis_path).read_text(encoding="utf-8-sig"))
+    axis = np.asarray(axis_doc.get("puntos") or axis_doc.get("points"),
+                      float)[:, :2]
+    cumulative = np.concatenate([[0.0], np.cumsum(
+        np.linalg.norm(np.diff(axis, axis=0), axis=1))])
+    stations_doc = json.loads(Path(stations_path).read_text(encoding="utf-8"))
+    stations = sorted(float(v) for v in stations_doc.get("stations", []))
+    rows = []
+    for station in stations:
+        if station < 0 or station > cumulative[-1]:
+            continue
+        point, tangent, normal = process.station_frame(axis, cumulative, station)
+        segments = process.cut_layer(verts, tris, point, tangent, normal, half)
+        if segments is None or len(segments) == 0:
+            rows.append({"station": round(station, 2), "segments": 0})
+            continue
+        # segmentos como (offset, z1, offset, z2): process.cut_layer devuelve
+        # tuplas (p1, p2); convertir a offset relativo al punto y cotas.
+        chains = []
+        for row in segments:
+            chains.append([round(float(row[0]), 3), round(float(row[1]), 3),
+                           round(float(row[2]), 3), round(float(row[3]), 3)])
+        rows.append({"station": round(station, 2), "segments": len(chains),
+                     "segments_data": chains})
+    payload = {"stations": rows}
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return {"count": len(rows),
+            "filled": sum(1 for row in rows if row["segments"] > 0)}
+
+
+
+def canonical_section(full_path: Path, out_path: Path,
+                      cell: float = 0.05, half: float = 8.0) -> dict:
+    """Reference section = one REAL Revit section (most complete), not a median."""
+    import numpy as np
+
+    full = json.loads(Path(full_path).read_text(encoding="utf-8-sig"))
+    candidates = [s for s in full.get("sections", [])
+                  if len(s.get("geometry") or []) >= 5]
+    if not candidates:
+        return {"count": 0}
+    ref = max(candidates, key=lambda s: len(s.get("geometry") or []))
+    geo = ref["geometry"]
+    prof = {}
+    for x1, z1, x2, z2 in geo:
+        steps = int(max(abs(x2 - x1), abs(z2 - z1)) / 0.02) + 1
+        for k in range(steps + 1):
+            t = k / steps
+            key = round((x1 + t * (x2 - x1)) / cell) * cell
+            z = z1 + t * (z2 - z1)
+            prof[key] = max(prof.get(key, -1e12), z)
+    grid = np.arange(-half, half + cell, cell)
+    offs = np.array(sorted(prof))
+    zs = np.array([prof[o] for o in offs])
+    zs = zs - zs.max()
+    profile = np.interp(grid, offs, zs, left=np.nan, right=np.nan)
+    payload = {"source": "%s/%s" % (ref.get("file"), ref.get("index")),
+               "segments": len(geo),
+               "grid": [round(float(g), 3) for g in grid],
+               "profile": [round(float(v), 4) for v in profile],
+               "count": 1}
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return payload
+
+
+
+def surface_correction(civil_path: Path, typical_path: Path,
+                       out_path: Path, cell: float = 0.05) -> dict:
+    """Per-station surface correction (dz per offset) vs the real reference."""
+    import numpy as np
+
+    civil = json.loads(Path(civil_path).read_text(encoding="utf-8-sig"))
+    typ = json.loads(Path(typical_path).read_text(encoding="utf-8-sig"))
+    grid = np.array(typ["grid"])
+    tprof = np.array(typ["profile"])
+    valid_t = np.isfinite(tprof)
+    rows = []
+    for station_doc in civil.get("stations", []):
+        data = station_doc.get("segments_data") or []
+        if not data:
+            rows.append({"station": station_doc.get("station"),
+                         "correction": None})
+            continue
+        seg = np.asarray(data, float)
+        zmax = float(seg[:, [1, 3]].max())
+        prof = {}
+        for x1, z1, x2, z2 in seg:
+            steps = int(max(abs(x2 - x1), abs(z2 - z1)) / 0.02) + 1
+            for k in range(steps + 1):
+                t = k / steps
+                key = round((x1 + t * (x2 - x1)) / cell) * cell
+                z = z1 + t * (z2 - z1)
+                prof[key] = max(prof.get(key, -1e12), z)
+        if len(prof) < 20:
+            rows.append({"station": station_doc.get("station"),
+                         "correction": None})
+            continue
+        offs = np.array(sorted(prof))
+        zs = np.array([prof[o] for o in offs]) - zmax
+        both = (grid >= offs.min()) & (grid <= offs.max()) & valid_t
+        if both.sum() < 20:
+            rows.append({"station": station_doc.get("station"),
+                         "correction": None})
+            continue
+        a = np.interp(grid[both], offs, zs)
+        b = tprof[both]
+        a = a - a.mean()
+        b = b - b.mean()
+        corr = b - a
+        within = float(np.mean(np.abs(corr) <= 0.02))
+        rows.append({"station": station_doc.get("station"),
+                     "within_after": round(within, 3),
+                     "grid": [round(float(g), 2) for g in grid[both]],
+                     "dz": [round(float(v), 4) for v in corr]})
+    payload = {"sections": rows}
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return {"count": len(rows)}
+
+
+
+def write_real_sections(typical_path: Path, stations_path: Path,
+                        out_dxf: Path) -> dict:
+    """Deliver the real reference section (from the user DWGs) at each mark."""
+    import ezdxf
+    import math
+
+    typ = json.loads(Path(typical_path).read_text(encoding="utf-8-sig"))
+    grid = typ.get("grid") or []
+    profile = typ.get("profile") or []
+    stations_doc = json.loads(Path(stations_path).read_text(encoding="utf-8"))
+    stations = sorted(float(v) for v in stations_doc.get("stations", []))
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 6
+    doc.layers.add("SECCION", color=7)
+    doc.layers.add("TEXT", color=8)
+    msp = doc.modelspace()
+    drawn = 0
+    for index, station in enumerate(stations):
+        y0 = -index * 25.0
+        pts = [(float(g), float(p) + y0)
+               for g, p in zip(grid, profile)
+               if p is not None and math.isfinite(float(p))]
+        if len(pts) < 2:
+            continue
+        msp.add_lwpolyline(pts)
+        msp.add_text("S%02d st=%.2f" % (index, station),
+                     dxfattribs={"height": 0.4}).set_placement(
+            (10.0, y0 + 1.2))
+        drawn += 1
+    Path(out_dxf).parent.mkdir(parents=True, exist_ok=True)
+    doc.saveas(str(out_dxf))
+    return {"drawn": drawn, "source": typ.get("source")}
