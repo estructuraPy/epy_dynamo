@@ -1200,17 +1200,23 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
     return {"count": len(indexed), "numbers": nums, "gaps": gaps}
 
 def write_index_dxf(index_path: Path, out_dxf: Path,
-                    spacing: float = 4.0) -> dict:
-    """Draw the indexed sections side by side for visual verification."""
+                    spacing: float = 3.0, text_height: float = 120.0) -> dict:
+    """Draw the indexed sections (millimeters) with legible labels.
+
+    The sections are stored in meters; the sheet is written in millimeters
+    so the labels and dimensions match the reference drawings (mm).
+    """
     import ezdxf
 
     payload = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
     sections = payload.get("sections", [])
     doc = ezdxf.new("R2010")
-    doc.header["$INSUNITS"] = 6
+    doc.header["$INSUNITS"] = 4
     doc.layers.add("SECCION", color=7)
-    doc.layers.add("TEXT", color=8)
+    doc.layers.add("COTAS", color=3)
+    doc.layers.add("TEXT", color=2)
     msp = doc.modelspace()
+    scale = 1000.0
     cursor = 0.0
     drawn = 0
     for section in sections:
@@ -1218,16 +1224,32 @@ def write_index_dxf(index_path: Path, out_dxf: Path,
         if len(geometry) < 5:
             continue
         xs = [v for row in geometry for v in (row[0], row[2])]
-        width = max(xs) - min(xs)
-        x0 = cursor - min(xs)
+        zs = [v for row in geometry for v in (row[1], row[3])]
+        lo = min(xs) * scale
+        hi = max(xs) * scale
+        z_lo = min(zs) * scale
+        z_hi = max(zs) * scale
+        width = hi - lo
+        height = z_hi - z_lo
+        x0 = cursor - lo
         for x1, z1, x2, z2 in geometry:
-            msp.add_line((float(x1) + x0, float(z1)),
-                         (float(x2) + x0, float(z2)))
-        msp.add_text("%s  (%s, %d seg)" % (
-            section.get("label"), section.get("sheet"),
-            len(geometry)), dxfattribs={"height": 0.25}).set_placement(
-            (cursor, -0.9))
-        cursor += width + spacing
+            msp.add_line((float(x1) * scale + x0, float(z1) * scale),
+                         (float(x2) * scale + x0, float(z2) * scale),
+                         dxfattribs={"layer": "SECCION"})
+        msp.add_text(
+            "%s   %s   ancho %.2f m   alto %.2f m   %d seg" % (
+                section.get("label"), section.get("sheet"),
+                width / scale, height / scale, len(geometry)),
+            dxfattribs={"height": text_height, "layer": "TEXT"}).set_placement(
+            (cursor, z_lo - 2.5 * text_height))
+        msp.add_line((cursor, z_lo - 0.6 * text_height),
+                     (cursor + width, z_lo - 0.6 * text_height),
+                     dxfattribs={"layer": "COTAS"})
+        msp.add_text("%.2f" % (width / scale),
+                     dxfattribs={"height": text_height * 0.8,
+                                 "layer": "COTAS"}).set_placement(
+            (cursor + width * 0.5, z_lo - 1.9 * text_height))
+        cursor += width + spacing * scale
         drawn += 1
     Path(out_dxf).parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(str(out_dxf))
