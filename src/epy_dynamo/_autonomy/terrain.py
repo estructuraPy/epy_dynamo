@@ -1138,7 +1138,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                     continue
                 if abs(y2 - y1) < 0.5 and abs(x2 - x1) > 10000.0:
                     continue
-                if abs(x2 - x1) < 1.0:
+                if abs(x2 - x1) < 1.0 and abs(y2 - y1) > 1500.0:
                     continue
                 lines.append([round(x1, 3), round(y1, 3),
                               round(x2, 3), round(y2, 3)])
