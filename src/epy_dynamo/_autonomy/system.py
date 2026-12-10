@@ -355,11 +355,37 @@ class DynamoSystem:
         run_script = scripts / "run_pipeline.ps1"
         if not run_script.exists():
             return {"ok": False, "error": "run_pipeline.ps1 no encontrado"}
-        axis_paths = list(self.root.rglob("axis_points.json"))
-        app_axis = next(self.root.rglob("eje_suave_axis.json"), None)
-        proposal = next(self.root.rglob("axis_recalibrado.json"), None)
-        corrected = None
-        if axis_paths and app_axis and proposal:
+        self._notify("Producto: derivando eje de corona y marcas de seccion...")
+        try:
+            from epy_dynamo._autonomy import terrain
+            mesh_file = next(self.root.rglob("axis.mesh.json"), None)
+            rough = next(self.root.rglob("axis_points.json"), None)
+            app_axis = next(self.root.rglob("eje_suave_axis.json"), None)
+            crown_doc = None
+            if mesh_file is not None and rough is not None:
+                crown_doc = terrain.derive_crown_axis(
+                    mesh_file, app_axis or rough,
+                    self.root / "30_ModeloFisico" / "axis_crown.json")
+                self.status["crown_axis"] = {
+                    "length": crown_doc["length"],
+                    "points": len(crown_doc["points"]),
+                    "z_min": crown_doc["z_min"], "z_max": crown_doc["z_max"]}
+            if crown_doc is not None:
+                marks = terrain.extract_section_marks(
+                    self.reference_dir,
+                    self.root / "30_ModeloFisico" / "axis_crown.json",
+                    self.root / "30_ModeloFisico" / "sections_marked.json")
+                self.status["section_marks"] = len(marks["marks"])
+                corrected = [[p[0], p[1]] for p in crown_doc["points"]]
+            else:
+                corrected = None
+        except Exception as exc:  # noqa: BLE001 - reported in status
+            self.status["crown_error"] = f"{type(exc).__name__}: {exc}"
+            corrected = None
+        axis_paths = []
+        app_axis = None
+        proposal = None
+        if corrected is None and axis_paths:
             import numpy as np
             derived = np.asarray(json.loads(axis_paths[0].read_text(
                 encoding="utf-8-sig"))["points"], float)
