@@ -661,6 +661,16 @@ class DynamoSystem:
                 self.status["delivery_5m"] = {
                     "n": len(vals), "min": min(vals),
                     "mean": sum(vals) / len(vals)}
+        try:
+            typical = work / "typical_section.epyx"
+            stations = work / "stations_marks.epyx"
+            if typical.exists() and stations.exists():
+                real_out = terrain.write_real_sections(
+                    typical, stations, model / "SECCIONES_REALES_ENTREGA.dxf")
+                self.status["real_sections"] = real_out
+        except Exception as exc:  # noqa: BLE001
+            self.status["real_sections_error"] = (f"{type(exc).__name__}: "
+                                                  f"{exc}")
         self.status["product_outputs"] = outputs
         self._notify("Producto: " + str(outputs))
         return {"ok": all(outputs.values()) if outputs else False,
