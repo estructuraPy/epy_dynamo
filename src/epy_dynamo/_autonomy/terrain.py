@@ -368,7 +368,7 @@ def calibrate_marks(marked_path: Path, details_path: Path, out_path: Path,
 
 
 def axis_from_marks(calibration_path: Path, crown_path: Path,
-                    out_path: Path) -> dict:
+                    out_path: Path, damping: float = 0.6) -> dict:
     """Apply the per-mark lateral/vertical corrections to the crown axis."""
     calibration = json.loads(Path(calibration_path).read_text(
         encoding="utf-8-sig"))
@@ -390,8 +390,8 @@ def axis_from_marks(calibration_path: Path, crown_path: Path,
     result = []
     for i in range(len(points)):
         station = float(cumulative[i])
-        lateral = float(np.interp(station, stations, dx))
-        vertical = float(np.interp(station, stations, dz))
+        lateral = float(np.interp(station, stations, dx)) * damping
+        vertical = float(np.interp(station, stations, dz)) * damping
         if i < len(points) - 1:
             tangent = points[i + 1, :2] - points[i, :2]
         else:
