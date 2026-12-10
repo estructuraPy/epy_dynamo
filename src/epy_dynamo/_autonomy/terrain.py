@@ -1988,7 +1988,7 @@ def render_sections_png(corridor_path: Path, index_path: Path,
 def _clean_top_line(offsets, values, min_depth: float = 0.03,
                     max_width: float = 0.35, vertical: float = 1.0,
                     min_end_drop: float = 0.03):
-    """Remove the section end faces from a top line (no curb peaks)."""
+    """Remove end faces and narrow curb remates from a top line."""
     x = np.asarray(offsets, float)
     z = np.asarray(values, float)
     n = x.size
@@ -2040,6 +2040,28 @@ def _clean_top_line(offsets, values, min_depth: float = 0.03,
     for position in remove:
         keep[position] = False
     idx = np.flatnonzero(keep)
+    # picos estrechos (remates de bordillo): alinearlos a la superficie
+    remove_peak = []
+    for k in range(1, len(idx) - 1):
+        i = idx[k]
+        left = None
+        right = None
+        for j in range(k - 1, -1, -1):
+            if z[idx[j]] <= z[i] - lift:
+                left = idx[j]
+                break
+        for j in range(k + 1, len(idx)):
+            if z[idx[j]] <= z[i] - lift:
+                right = idx[j]
+                break
+        if left is None or right is None:
+            continue
+        if (x[right] - x[left]) > max_width:
+            continue
+        if (z[i] - max(z[left], z[right])) >= min_depth:
+            remove_peak.append(i)
+    for position in remove_peak:
+        keep[position] = False
     if keep.sum() < 5:
         return x, np.where(keep, z, np.nan)
     xk = x[keep]
