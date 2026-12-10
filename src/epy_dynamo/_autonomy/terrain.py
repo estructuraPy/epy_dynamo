@@ -971,8 +971,10 @@ def write_real_sections(index_path: Path, stations_path: Path | None,
                 hatch.set_solid_fill(color=color)
             else:
                 try:
-                    hatch.set_pattern_definition(lines, factor=1.0,
-                                                 angle=0.0)
+                    hatch.set_pattern_fill(
+                        str(fill.get("pattern") or "ANSI31"),
+                        color=color, angle=0.0, scale=1.0,
+                        definition=lines)
                 except Exception:
                     hatch.set_solid_fill(color=color)
             for loop in loops:

@@ -29,7 +29,13 @@ STAGES = ("eje", "perfil", "secciones", "calibracion")
 STAGE_ARTIFACTS = {
     "eje": ("stages/05_secciones/out/evidencia_3d.dwg",),
     "perfil": ("stages/04_perfil/out/perfil_longitudinal.dxf",),
-    "secciones": ("stages/05_secciones/out/Civil_Secciones_5m_E5.dwg",),
+    "secciones": (
+        "30_ModeloFisico/SECCIONES_REALES_ENTREGA.dxf",
+        "30_ModeloFisico/.work/sections_index.epyx",
+        "30_ModeloFisico/.work/civil_native.epyx",
+        "30_ModeloFisico/.work/axis_crown.epyx",
+        "30_ModeloFisico/.work/corridor_acceptance.epyx",
+    ),
     "calibracion": ("stages/05_secciones/out/calibration_zip_final2.json",),
 }
 
