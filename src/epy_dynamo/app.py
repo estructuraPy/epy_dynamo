@@ -375,6 +375,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--unregister", action="store_true")
     parser.add_argument("--run", metavar="CONFIG")
     parser.add_argument("--verify", metavar="CONFIG")
+    parser.add_argument("--appearance", metavar="CONFIG")
+    parser.add_argument("--no-render", action="store_true")
     parser.add_argument("--stage", default="all")
     args = parser.parse_args(argv)
     if args.version:
@@ -391,6 +393,16 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         print(launch_hint())
         return 0
+    if args.appearance:
+        from epy_dynamo._autonomy.appearance_job import apply_appearance
+
+        report = apply_appearance(args.appearance, render=not args.no_render)
+        print("appearance: " + ("OK" if report.get("ok") else "ERROR"))
+        for key in ("error", "geometry_before", "geometry_after",
+                    "written", "comparison_pdf", "kepy", "warnings"):
+            if key in report:
+                print(f"  {key}: {report[key]}")
+        return 0 if report.get("ok") else 1
     if args.run:
         config = open_config(args.run)
         runner = PipelineRunner(config)
