@@ -19,6 +19,7 @@ DELIVERABLES = (
     "30_ModeloFisico/.work/civil_native.epyx",
     "30_ModeloFisico/.work/axis_crown.epyx",
     "30_ModeloFisico/.work/corridor_acceptance.epyx",
+    "30_ModeloFisico/.work/structure_coverage.epyx",
 )
 
 
@@ -142,18 +143,6 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
                 f"no se pudieron renderizar los PDF de apariencia: {exc}")
     files = [root / item for item in DELIVERABLES]
     _update_state(root, files)
-    version = None
-    try:
-        from epy_dynamo._autonomy.versioning import ProjectVersions
-
-        snapshot_files = [str(root / item) for item in DELIVERABLES]
-        if pdf_path is not None:
-            snapshot_files.append(str(pdf_path))
-        if sheets_path is not None:
-            snapshot_files.append(str(sheets_path))
-        version = ProjectVersions(root).snapshot(STAGE, snapshot_files)
-    except Exception as exc:  # noqa: BLE001 - versioning is best effort
-        warnings.append(f"no se pudo guardar el snapshot kepy: {exc}")
     report = {
         "stage": STAGE,
         "generated_at": _now(),
@@ -166,9 +155,26 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
         "summary": summary,
         "comparison_pdf": str(pdf_path) if pdf_path is not None else None,
         "sheets_pdf": str(sheets_path) if sheets_path is not None else None,
-        "kepy": version,
+        "kepy": None,
         "warnings": warnings,
     }
     report_path.write_text(
         json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
-    return {"ok": True, **report}
+    version = None
+    try:
+        from epy_dynamo._autonomy.versioning import ProjectVersions
+
+        snapshot_files = [str(root / item) for item in DELIVERABLES]
+        if pdf_path is not None:
+            snapshot_files.append(str(pdf_path))
+        if sheets_path is not None:
+            snapshot_files.append(str(sheets_path))
+        snapshot_files.append(str(report_path))
+        version = ProjectVersions(root).snapshot(STAGE, snapshot_files)
+    except Exception as exc:  # noqa: BLE001 - versioning is best effort
+        warnings.append(f"no se pudo guardar el snapshot kepy: {exc}")
+        report["warnings"] = warnings
+        report_path.write_text(
+            json.dumps(report, indent=1, ensure_ascii=False),
+            encoding="utf-8")
+    return {"ok": True, **report, "kepy": version}
