@@ -220,3 +220,89 @@ def extract_section_details(reference_dir: Path, out_path: Path) -> dict:
     Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
                               encoding="utf-8")
     return payload
+
+
+
+def _profile_from_segments(segments) -> tuple[np.ndarray, np.ndarray] | None:
+    """Top profile (offset -> z) from 2-point segments."""
+    prof = {}
+    for item in segments:
+        if len(item) != 2:
+            continue
+        (o1, z1), (o2, z2) = item
+        steps = max(1, int(abs(o2 - o1) / 0.05))
+        for k in range(steps + 1):
+            t = k / steps
+            key = round((o1 + (o2 - o1) * t) / 0.05) * 0.05
+            z = z1 + (z2 - z1) * t
+            prof[key] = max(prof.get(key, -1e12), z)
+    if len(prof) < 8:
+        return None
+    offsets = np.array(sorted(prof))
+    return offsets, np.array([prof[o] for o in offsets])
+
+
+def _profile_from_lines(geometry) -> tuple[np.ndarray, np.ndarray] | None:
+    """Top profile from detail lines (model mm) with local offset."""
+    segs = [((g[0] / 1000.0, g[1] / 1000.0),
+             (g[2] / 1000.0, g[3] / 1000.0)) for g in geometry]
+    result = _profile_from_segments(segs)
+    if result is None:
+        return None
+    offsets, zs = result
+    offsets = offsets - offsets[np.argmax(zs)]
+    return offsets, zs - zs.max()
+
+
+def compare_sections(marked_path: Path, details_path: Path,
+                     out_path: Path) -> dict:
+    """Compare each marked Civil section with the Revit detail templates."""
+    marked = json.loads(Path(marked_path).read_text(encoding="utf-8-sig"))
+    details = json.loads(Path(details_path).read_text(encoding="utf-8-sig"))
+    profiles = {}
+    for detail in details.get("details", []):
+        name = detail.get("block", "")
+        kind = next((token for token in ("1-1", "2-2", "3-3", "4-4", "5-5")
+                     if token in name), None)
+        if kind is None:
+            continue
+        result = _profile_from_lines(detail.get("geometry", []))
+        if result is None:
+            continue
+        profiles.setdefault(kind, []).append(result)
+    rows = []
+    for section in marked.get("stations", []):
+        chains = (section.get("layers") or {}).get("C-ROAD-____-OTLN") or []
+        segments = []
+        for chain in chains:
+            for a, b in zip(chain, chain[1:]):
+                segments.append([a, b])
+        result = _profile_from_segments(segments)
+        if result is None:
+            rows.append({"station": section.get("station"), "type": None,
+                         "within2cm": None, "rmse": None})
+            continue
+        offsets, zs = result
+        zs = zs - zs.max()
+        best = None
+        for kind, candidates in profiles.items():
+            for part_offsets, part_zs in candidates:
+                lo = max(float(offsets.min()), float(part_offsets.min()))
+                hi = min(float(offsets.max()), float(part_offsets.max()))
+                if hi - lo < 2.0:
+                    continue
+                grid = np.arange(lo, hi, 0.10)
+                a = np.interp(grid, offsets, zs)
+                b = np.interp(grid, part_offsets, part_zs)
+                rmse = float(np.sqrt(np.mean((a - b) ** 2)))
+                within = float(np.mean(np.abs(a - b) <= 0.02))
+                if best is None or within > best[2]:
+                    best = (kind, rmse, within)
+        rows.append({"station": section.get("station"),
+                     "type": best[0] if best else None,
+                     "rmse": round(best[1], 4) if best else None,
+                     "within2cm": round(best[2], 4) if best else None})
+    payload = {"sections": rows}
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return payload
