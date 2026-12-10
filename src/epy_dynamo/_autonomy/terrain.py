@@ -1815,8 +1815,12 @@ def top_line_diagnostic(corridor_path: Path, index_path: Path,
             continue
         if number not in sections:
             continue
-        segments_c = _corridor_offsets(entry.get("links") or [],
-                                       axis["points"])
+        links_c = entry.get("links") or []
+        names_c = entry.get("link_names") or []
+        if names_c and len(names_c) == len(links_c):
+            links_c = [row for row, name in zip(links_c, names_c)
+                       if not str(name).startswith("MAT_")]
+        segments_c = _corridor_offsets(links_c, axis["points"])
         geometry = np.asarray(sections[number]["geometry"], float)
         segments_r = [(r[0], r[1], r[2], r[3]) for r in geometry]
         c_lo = min(min(s[0], s[2]) for s in segments_c)
