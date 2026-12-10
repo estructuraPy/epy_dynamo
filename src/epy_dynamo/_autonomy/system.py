@@ -493,12 +493,12 @@ class DynamoSystem:
             self.status["details_error"] = f"{type(exc).__name__}: {exc}"
         full_payload = None
         try:
-            full_payload = terrain.extract_full_sections(
-                self.reference_dir, work / "full_sections.epyx")
-            self.status["full_sections"] = full_payload["count"]
+            full_payload = terrain.index_sections(
+                self.reference_dir, work / "sections_index.epyx")
+            self.status["sections_index"] = full_payload["count"]
         except Exception as exc:  # noqa: BLE001
-            self.status["full_sections_error"] = (f"{type(exc).__name__}: "
-                                                  f"{exc}")
+            self.status["sections_index_error"] = (f"{type(exc).__name__}: "
+                                                   f"{exc}")
         stations_file = work / "stations_marks.epyx"
         stations = []
         try:
@@ -581,20 +581,8 @@ class DynamoSystem:
                             "iteration": iteration + 1, "n": len(vals5),
                             "min": delivery_min,
                             "mean": sum(vals5) / len(vals5)}
-            full_min = None
-            if full_payload is not None and stations:
-                full_metric = terrain.compare_full_sections(
-                    work / "sections_marked.epyx",
-                    work / "full_sections.epyx",
-                    work / ("full_metric_%d.epyx" % (iteration + 1)))
-                full_vals = [row["score"] for row in full_metric["sections"]
-                             if row["score"] is not None]
-                if full_vals:
-                    full_min = min(full_vals)
-                    self.status["full_section_min"] = full_min
             combined = [value for value in
-                        ((metric["min"] if metric else None), delivery_min,
-                         full_min)
+                        ((metric["min"] if metric else None), delivery_min)
                         if value is not None]
             combined_min = min(combined) if combined else None
             self.status["loop_min"] = combined_min
@@ -662,11 +650,10 @@ class DynamoSystem:
                     "n": len(vals), "min": min(vals),
                     "mean": sum(vals) / len(vals)}
         try:
-            typical = work / "typical_section.epyx"
-            stations = work / "stations_marks.epyx"
-            if typical.exists() and stations.exists():
+            index_file = work / "sections_index.epyx"
+            if index_file.exists():
                 real_out = terrain.write_real_sections(
-                    typical, stations, model / "SECCIONES_REALES_ENTREGA.dxf")
+                    index_file, None, model / "SECCIONES_REALES_ENTREGA.dxf")
                 self.status["real_sections"] = real_out
         except Exception as exc:  # noqa: BLE001
             self.status["real_sections_error"] = (f"{type(exc).__name__}: "
