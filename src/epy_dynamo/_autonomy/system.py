@@ -377,6 +377,14 @@ class DynamoSystem:
                     self.root / "30_ModeloFisico" / "sections_marked.json")
                 self.status["section_marks"] = len(marks["marks"])
                 corrected = [[p[0], p[1]] for p in crown_doc["points"]]
+                calibrated = next(self.root.rglob("axis_calibrado.json"), None)
+                if calibrated is not None:
+                    cal = json.loads(calibrated.read_text(encoding="utf-8-sig"))
+                    cal_points = cal.get("points") or []
+                    if cal_points:
+                        corrected = [[float(p[0]), float(p[1])]
+                                     for p in cal_points]
+                        self.status["axis_source"] = "calibrado"
             else:
                 corrected = None
         except Exception as exc:  # noqa: BLE001 - reported in status
