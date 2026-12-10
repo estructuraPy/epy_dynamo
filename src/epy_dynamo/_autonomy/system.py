@@ -565,7 +565,8 @@ class DynamoSystem:
                      "--out", str(model / "secciones_5m.dxf"),
                      "--report", str(model / "secciones_5m.report.json"),
                      "--sections-json", str(sections_5m),
-                     "--interval", "5", "--all-chains"],
+                     "--interval", "5", "--all-chains",
+                     "--exclude", "S-,A-MASS,L-SITE,I-FURN,A-FLOR-LEVL"],
                     capture_output=True, text=True, encoding="utf-8",
                     errors="replace")
                 if sections_5m.exists():
@@ -635,7 +636,8 @@ class DynamoSystem:
                  "--out", str(model / "secciones_perfil.dxf"),
                  "--report", str(model / "secciones_perfil.report.json"),
                  "--sections-json", str(sections_json),
-                 "--interval", "5", "--all-chains"],
+                 "--interval", "5", "--all-chains",
+                     "--exclude", "S-,A-MASS,L-SITE,I-FURN,A-FLOR-LEVL"],
                 capture_output=True, text=True, encoding="utf-8",
                 errors="replace")
             outputs["sections"] = done.returncode == 0
