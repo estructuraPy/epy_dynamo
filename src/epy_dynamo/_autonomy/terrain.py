@@ -937,6 +937,7 @@ def write_real_sections(index_path: Path, stations_path: Path | None,
                         out_dxf: Path, annotations: bool = True) -> dict:
     """Draw the COMPLETE transverse sections with the reference appearance."""
     import ezdxf
+
     from epy_dynamo._autonomy import appearance
 
     _ = stations_path
@@ -1012,10 +1013,12 @@ def write_real_sections(index_path: Path, stations_path: Path | None,
             dxfattribs={"height": 0.14, "layer": "G-ANNO-TTLB",
                         "color": 256, "lineweight": -1}).set_placement(
             (min(xs), max(zs) + y0 + 0.22))
+        diagnostic = (
+            f"{section.get('label')}   {section.get('sheet')}   "
+            f"{len(geometry)} seg   {len(section.get('fills') or [])} "
+            "rellenos")
         msp.add_text(
-            "%s   %s   %d seg   %d rellenos" % (
-                section.get("label"), section.get("sheet"),
-                len(geometry), len(section.get("fills") or [])),
+            diagnostic,
             dxfattribs={"height": 0.07, "layer": "G-ANNO-NPLT",
                         "color": 256, "lineweight": -1}).set_placement(
             (min(xs), y0 - 2.45))
@@ -1096,7 +1099,9 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
     geometry of section N is every line and hatch edge inside its frame.
     """
     import re
+
     import ezdxf
+
     from epy_dynamo._autonomy import appearance
 
     layer_table: dict[str, dict] = {}
@@ -1208,7 +1213,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
             cx = (min(xs) + max(xs)) / 2.0
             best = None
             best_score = None
-            for fi, (a, b, y0, y1) in enumerate(frames):
+            for fi, (a, b, _y0, _y1) in enumerate(frames):
                 if fi in taken:
                     continue
                 if a <= cx <= b:

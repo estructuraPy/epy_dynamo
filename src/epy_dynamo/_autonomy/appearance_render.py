@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+from io import BytesIO
 from pathlib import Path
 
 PAGE_WIDTH = 1188.0
@@ -49,8 +50,14 @@ def _render_crop(doc, box, target: Path, width_mm: float = 300.0) -> Path:
     from ezdxf.addons.drawing.pymupdf import PyMuPdfBackend
 
     _preview_colors(doc)
-    entities = [entity for entity in doc.modelspace()
-                if _inside(entity, box)]
+    msp = doc.modelspace()
+    frame = msp.add_lwpolyline(
+        [(box[0], box[2]), (box[1], box[2]),
+         (box[1], box[3]), (box[0], box[3])],
+        close=True,
+        dxfattribs={"layer": "0", "color": 7, "lineweight": 0})
+    entities = [entity for entity in msp if _inside(entity, box)]
+    entities.append(frame)
     backend = PyMuPdfBackend()
     backend.configure(Configuration(
         background_policy=BackgroundPolicy.WHITE,
@@ -61,6 +68,7 @@ def _render_crop(doc, box, target: Path, width_mm: float = 300.0) -> Path:
     backend.set_background("#ffffff")
     Frontend(RenderContext(doc), backend).draw_entities(entities)
     backend.finalize()
+    frame.destroy()
     span_x = box[1] - box[0]
     span_y = box[3] - box[2]
     height_mm = max(20.0, width_mm * span_y / max(span_x, 1e-9))
@@ -70,8 +78,11 @@ def _render_crop(doc, box, target: Path, width_mm: float = 300.0) -> Path:
         page,
         settings=Settings(fit_page=True, max_stroke_width=0.7,
                           min_stroke_width=0.15),
-        dpi=170)
-    target.write_bytes(png)
+        dpi=120)
+    from PIL import Image
+
+    image = Image.open(BytesIO(png)).convert("RGB")
+    image.save(target, "JPEG", quality=85, optimize=True)
     return target
 
 
@@ -94,7 +105,8 @@ def render_comparison_pdf(index_path: Path, out_dxf: Path,
         work = Path(tmp)
         for index, section in enumerate(sections):
             number = int(section.get("number") or index + 1)
-            label = str(section.get("label") or "%d-%d" % (number, number))
+            label = str(section.get("label")
+                        or f"{number}-{number}")
             sheet = str(section.get("sheet") or "")
             anchor = [float(value) for value in section.get("anchor", [0, 0])]
             y0 = -index * 30.0
@@ -112,19 +124,21 @@ def render_comparison_pdf(index_path: Path, out_dxf: Path,
                     continue
                 ref_doc = ezdxf.readfile(str(ref_path))
                 reference_docs[sheet] = ref_doc
-            top = _render_crop(ref_doc, ref_box, work / ("ref_%d.png" % index))
+            top = _render_crop(ref_doc, ref_box,
+                               work / f"ref_{index}.jpg")
             bottom = _render_crop(delivery, del_box,
-                                  work / ("del_%d.png" % index))
+                                  work / f"del_{index}.jpg")
             page = pdf.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
-            page.insert_text((36, 24),
-                             "REVIT DXF (referencia) — sección %s [%s]"
-                             % (label, sheet),
-                             fontsize=9, fontname="helv")
+            page.insert_text(
+                (36, 24),
+                f"REVIT DXF (referencia) — sección {label} [{sheet}]",
+                fontsize=9, fontname="helv")
             page.insert_image(fitz.Rect(36, 32, 1152, 272),
                               filename=str(top))
-            page.insert_text((36, 300),
-                             "ENTREGA ePy Dynamo (DXF, colores ACI) — %s"
-                             % label, fontsize=9, fontname="helv")
+            page.insert_text(
+                (36, 300),
+                f"ENTREGA ePy Dynamo (DXF, colores ACI) — {label}",
+                fontsize=9, fontname="helv")
             page.insert_image(fitz.Rect(36, 308, 1152, 548),
                               filename=str(bottom))
     pdf.save(str(out_pdf))

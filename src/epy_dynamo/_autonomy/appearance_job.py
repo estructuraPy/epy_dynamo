@@ -74,16 +74,16 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
     report_path = work / "appearance.epyx"
     comparison = model / "comparacion" / "COMPARACION_APARIENCIA.pdf"
     if not reference_dir.exists():
-        return {"ok": False,
-                "error": "no existe la carpeta de referencia: %s"
-                         % reference_dir}
+        return {
+            "ok": False,
+            "error": f"no existe la carpeta de referencia: {reference_dir}",
+        }
     work.mkdir(parents=True, exist_ok=True)
     model.mkdir(parents=True, exist_ok=True)
     warnings: list[str] = []
     with tempfile.TemporaryDirectory(prefix="epy_dynamo_appearance_") as tmp:
         backup = Path(tmp)
         old_index = None
-        old_dxf = None
         if index_path.exists():
             shutil.copy2(index_path, backup / index_path.name)
             old_index = json.loads(index_path.read_text(encoding="utf-8-sig"))
@@ -96,8 +96,8 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
             payload = json.loads(new_index.read_text(encoding="utf-8-sig"))
             written = terrain.write_real_sections(new_index, None, new_dxf)
         except Exception as exc:  # noqa: BLE001 - reported to the caller
-            return {"ok": False, "error": "%s: %s"
-                    % (type(exc).__name__, exc)}
+            return {"ok": False,
+                    "error": f"{type(exc).__name__}: {exc}"}
         index_before = (appearance.index_geometry_fingerprint(old_index)
                         if old_index is not None else None)
         index_after = appearance.index_geometry_fingerprint(payload)
@@ -111,7 +111,8 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
             try:
                 before = appearance.geometry_fingerprint(out_dxf)
             except Exception as exc:  # noqa: BLE001 - old file is evidence
-                warnings.append("no se pudo medir el DXF anterior: %s" % exc)
+                warnings.append(
+                    f"no se pudo medir el DXF anterior: {exc}")
         after = appearance.geometry_fingerprint(new_dxf)
         if before is not None and before["sha256"] != after["sha256"]:
             return {"ok": False,
@@ -124,7 +125,7 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
 
         summary = appearance.summarize(ezdxf.readfile(str(out_dxf)))
     except Exception as exc:  # noqa: BLE001 - report is best effort
-        summary = {"error": "%s: %s" % (type(exc).__name__, exc)}
+        summary = {"error": f"{type(exc).__name__}: {exc}"}
     pdf_path = None
     if render:
         try:
@@ -133,8 +134,8 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
             pdf_path = appearance_render.render_comparison_pdf(
                 index_path, out_dxf, reference_dir, comparison)
         except Exception as exc:  # noqa: BLE001 - rendering is evidence only
-            warnings.append("no se pudo renderizar el PDF comparativo: %s"
-                            % exc)
+            warnings.append(
+                f"no se pudo renderizar el PDF comparativo: {exc}")
     files = [root / item for item in DELIVERABLES]
     _update_state(root, files)
     version = None
@@ -142,12 +143,11 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
         from epy_dynamo._autonomy.versioning import ProjectVersions
 
         snapshot_files = [str(root / item) for item in DELIVERABLES]
-        snapshot_files.append(str(report_path))
         if pdf_path is not None:
             snapshot_files.append(str(pdf_path))
         version = ProjectVersions(root).snapshot(STAGE, snapshot_files)
     except Exception as exc:  # noqa: BLE001 - versioning is best effort
-        warnings.append("no se pudo guardar el snapshot kepy: %s" % exc)
+        warnings.append(f"no se pudo guardar el snapshot kepy: {exc}")
     report = {
         "stage": STAGE,
         "generated_at": _now(),

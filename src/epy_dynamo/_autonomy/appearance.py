@@ -311,7 +311,8 @@ def collect_annotations(msp, sections: list[dict],
             if best_distance is None or distance < best_distance:
                 best = section
                 best_distance = distance
-        if best is None or best_distance is None or best_distance > max_distance:
+        if (best is None or best_distance is None
+                or best_distance > max_distance):
             continue
         xc, zc = [float(value) for value in best["anchor"]]
         record = annotation_record(entity, xc, zc)

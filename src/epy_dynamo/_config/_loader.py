@@ -19,7 +19,7 @@ def config_dir() -> Path:
 def read_epyson(name: str) -> dict[str, Any]:
     """Read one bundled catalog and validate its standard header."""
     path = config_dir() / f"{name}.epyson"
-    with open(path, encoding="utf-8") as handle:
+    with open(path, encoding="utf-8-sig") as handle:
         data = json.load(handle)
     if not isinstance(data, dict):
         raise ValueError(f"{path.name} must contain a JSON object")
