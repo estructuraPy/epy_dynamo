@@ -158,3 +158,65 @@ def extract_section_marks(reference_dir: Path, axis_path: Path,
     Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
                               encoding="utf-8")
     return payload
+
+
+
+def extract_section_details(reference_dir: Path, out_path: Path) -> dict:
+    """Extract the section-detail blocks left in the reference DWGs."""
+    import ezdxf
+
+    details, seen = [], set()
+    for dxf_path in sorted(Path(reference_dir).rglob("C-3*.dxf")):
+        try:
+            doc = ezdxf.readfile(str(dxf_path))
+        except Exception:
+            continue
+        for entity in doc.modelspace():
+            if entity.dxftype() != "INSERT":
+                continue
+            name = str(entity.dxf.name or "")
+            upper = name.upper()
+            if not ("SECCIÓN TRANSVERSAL" in upper
+                    or "SECCION TRANSVERSAL" in upper
+                    or "DETALLE DE ADOQU" in upper):
+                continue
+            if name in seen:
+                continue
+            seen.add(name)
+            block = doc.blocks.get(name)
+            if block is None:
+                continue
+            lines, hatches = [], 0
+            for child in block:
+                kind = child.dxftype()
+                if kind == "LINE":
+                    try:
+                        lines.append([round(float(child.dxf.start.x), 4),
+                                      round(float(child.dxf.start.y), 4),
+                                      round(float(child.dxf.end.x), 4),
+                                      round(float(child.dxf.end.y), 4)])
+                    except Exception:
+                        continue
+                elif kind in ("LWPOLYLINE", "POLYLINE"):
+                    try:
+                        pts = [(round(float(p[0]), 4), round(float(p[1]), 4))
+                               for p in child.get_points("xy")]
+                        for a, b in zip(pts, pts[1:]):
+                            lines.append([a[0], a[1], b[0], b[1]])
+                    except Exception:
+                        continue
+                elif kind == "HATCH":
+                    hatches += 1
+            if lines:
+                details.append({
+                    "file": dxf_path.stem,
+                    "block": name,
+                    "kind": "detail" if "ADOQU" in upper else "section",
+                    "lines": len(lines),
+                    "hatches": hatches,
+                    "geometry": lines,
+                })
+    payload = {"details": details, "count": len(details)}
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return payload
