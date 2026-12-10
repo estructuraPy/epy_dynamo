@@ -505,7 +505,7 @@ class DynamoSystem:
                     self._notify("Producto: iteracion %d min=%.1f%% mean=%.1f%%"
                                  % (iteration + 1, 100 * metric["min"],
                                     100 * metric["mean"]))
-            if metric is not None and metric["min"] >= 0.90:
+            if metric is not None and metric["min"] >= 0.95:
                 break
             if details_payload is not None and stations:
                 base_axis = (next(self.root.rglob("axis_calibrado.json"), None)
