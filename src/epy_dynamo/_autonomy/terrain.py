@@ -1242,7 +1242,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
             for row in all_segments:
                 if row[1] >= zmax - 0.001:
                     crown_xs.append(row[0])
-                elif row[3] >= zmax - 0.001:
+                if row[3] >= zmax - 0.001:
                     crown_xs.append(row[2])
             xc = (float(np.median(crown_xs)) if crown_xs
                   else float(np.mean([v for row in all_segments
