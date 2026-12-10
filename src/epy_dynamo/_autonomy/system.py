@@ -164,10 +164,18 @@ class DynamoSystem:
     def run(self) -> dict:
         """Do not stop until the goal is met or the user pauses/stops."""
         self.status.update({"ok": False, "goal": self.goal})
+        self._notify("Preparando referencia (ZIP + RVT)...")
+        try:
+            sheets = self.prepare_reference()
+        except Exception as exc:  # noqa: BLE001 - reported in status
+            self.status["error"] = ("prepare_reference: %s: %s"
+                                    % (type(exc).__name__, exc))
+            sheets = []
         if not self.validate():
             self.status["error"] = "faltan entradas: RVT, ZIP o PDF"
+            self.status["stopped"] = True
+            self._write_state()
             return self.status
-        sheets = self.prepare_reference()
         self._notify("Referencia lista (%d láminas)" % len(sheets))
         index = 0
         last_score = None
