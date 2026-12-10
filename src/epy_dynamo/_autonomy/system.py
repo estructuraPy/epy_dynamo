@@ -199,7 +199,10 @@ class DynamoSystem:
         from epy_dynamo._autonomy import process
 
         out = self.root / "60_Dibujo"
-        mesh = next(iter(self.root.rglob("source_all.json")), None)
+        meshes = (list(self.root.rglob("axis.mesh.json"))
+                  + list(self.root.rglob("source_all.json")))
+        mesh = (max(meshes, key=lambda item: item.stat().st_mtime)
+                if meshes else None)
         axis = next(iter(self.root.rglob("eje_suave_axis.json")), None)
         if mesh is None or axis is None:
             self.status.update({"calibration_error":
@@ -360,10 +363,14 @@ class DynamoSystem:
             import numpy as np
             derived = np.asarray(json.loads(axis_paths[0].read_text(
                 encoding="utf-8-sig"))["points"], float)
-            base = np.asarray(json.loads(app_axis.read_text(
-                encoding="utf-8-sig")).get("puntos", []), float)[:, :2]
-            prop = np.asarray(json.loads(proposal.read_text(
-                encoding="utf-8-sig")).get("points", []), float)[:, :2]
+            base_doc = json.loads(app_axis.read_text(encoding="utf-8-sig"))
+            base = np.asarray(base_doc.get("puntos") or base_doc.get("points")
+                              or [], float)
+            prop_doc = json.loads(proposal.read_text(encoding="utf-8-sig"))
+            prop = np.asarray(prop_doc.get("puntos") or prop_doc.get("points")
+                              or [], float)
+            base = base[:, :2] if base.ndim == 2 else np.zeros((0, 2))
+            prop = prop[:, :2] if prop.ndim == 2 else np.zeros((0, 2))
             if len(base) and len(prop) == len(base):
                 delta = prop - base
                 corrected = []
