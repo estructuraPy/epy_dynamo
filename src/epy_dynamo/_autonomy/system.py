@@ -374,6 +374,8 @@ class DynamoSystem:
     def build_product(self) -> dict:
         """Run the Civil product chain with the calibrated axis and surface."""
         model = self.root / "30_ModeloFisico"
+        work = model / ".work"
+        work.mkdir(parents=True, exist_ok=True)
         paths = self.config.get("paths", {})
         stages = Path(str(paths.get("graphs", "")))
         scripts = Path(str(paths.get("scripts", "")))
@@ -449,7 +451,7 @@ class DynamoSystem:
             probe_lines = [["EJE", p[0], p[1], 0.0, q[0], q[1], 0.0]
                            for p, q in zip(corrected, corrected[1:])]
             model.mkdir(parents=True, exist_ok=True)
-            (model / "axis_probe.json").write_text(
+            (work / "axis_probe.json").write_text(
                 json.dumps({"lines": probe_lines}, ensure_ascii=False),
                 encoding="utf-8")
         surface = next(self.root.rglob("surface_recalibrado.json"), None)
@@ -470,14 +472,14 @@ class DynamoSystem:
         details_payload = None
         try:
             details_payload = terrain.extract_section_details(
-                self.reference_dir, model / "section_details.json")
+                self.reference_dir, work / "section_details.json")
             self.status["section_details"] = details_payload["count"]
         except Exception as exc:  # noqa: BLE001
             self.status["details_error"] = f"{type(exc).__name__}: {exc}"
-        stations_file = model / "stations_marks.json"
+        stations_file = work / "stations_marks.json"
         stations = []
         try:
-            marks_doc = json.loads((model / "sections_marked.json").read_text(
+            marks_doc = json.loads((work / "sections_marked.json").read_text(
                 encoding="utf-8-sig"))
             stations = sorted({m["station"] for m in marks_doc.get("marks", [])})
             stations_file.write_text(json.dumps({"stations": stations}),
@@ -506,19 +508,19 @@ class DynamoSystem:
                 subprocess.run(
                     [sys.executable, str(slice_script),
                      "--probe", str(model / "axis.mesh.json"),
-                     "--axis-probe", str(model / "axis_probe.json"),
+                     "--axis-probe", str(work / "axis_probe.json"),
                      "--out", str(model / "secciones_marcadas.dxf"),
                      "--report", str(model / "secciones_marcadas.report.json"),
-                     "--sections-json", str(model / "sections_marked.json"),
+                     "--sections-json", str(work / "sections_marked.json"),
                      "--stations", str(stations_file), "--all-chains"],
                     capture_output=True, text=True, encoding="utf-8",
                     errors="replace")
             metric = None
             if details_payload is not None and stations:
                 comp = terrain.calibrate_marks(
-                    model / "sections_marked.json",
-                    model / "section_details.json",
-                    model / ("marks_calibration_%d.json" % (iteration + 1)))
+                    work / "sections_marked.json",
+                    work / "section_details.json",
+                    work / ("marks_calibration_%d.json" % (iteration + 1)))
                 vals = [row["within2cm"] for row in comp["sections"]
                         if row["within2cm"] is not None]
                 if vals:
@@ -536,7 +538,7 @@ class DynamoSystem:
                 subprocess.run(
                     [sys.executable, str(slice_script),
                      "--probe", str(model / "axis.mesh.json"),
-                     "--axis-probe", str(model / "axis_probe.json"),
+                     "--axis-probe", str(work / "axis_probe.json"),
                      "--out", str(model / "secciones_5m.dxf"),
                      "--report", str(model / "secciones_5m.report.json"),
                      "--sections-json", str(sections_5m),
@@ -545,8 +547,8 @@ class DynamoSystem:
                     errors="replace")
                 if sections_5m.exists():
                     comp5 = terrain.calibrate_marks(
-                        sections_5m, model / "section_details.json",
-                        model / ("delivery_%d.json" % (iteration + 1)))
+                        sections_5m, work / "section_details.json",
+                        work / ("delivery_%d.json" % (iteration + 1)))
                     vals5 = [row["within2cm"] for row in comp5["sections"]
                              if row["within2cm"] is not None]
                     if vals5:
@@ -567,8 +569,8 @@ class DynamoSystem:
                              or next(self.root.rglob("axis_crown.json"), None))
                 if base_axis is not None:
                     updated = terrain.axis_from_marks(
-                        model / ("marks_calibration_%d.json" % (iteration + 1)),
-                        base_axis, model / "axis_calibrado.json")
+                        work / ("marks_calibration_%d.json" % (iteration + 1)),
+                        base_axis, work / "axis_calibrado.json")
                     new_points = [[float(p[0]), float(p[1])]
                                   for p in updated["points"]]
                     if new_points:
@@ -582,19 +584,19 @@ class DynamoSystem:
                             + "\n", encoding="utf-8")
                         probe = [["EJE", p[0], p[1], 0.0, q[0], q[1], 0.0]
                                  for p, q in zip(new_points, new_points[1:])]
-                        (model / "axis_probe.json").write_text(
+                        (work / "axis_probe.json").write_text(
                             json.dumps({"lines": probe}, ensure_ascii=False),
                             encoding="utf-8")
             stage = "tin"
         self.status["iterations"] = history
         self._notify("Producto: secciones 5 m y perfil...")
-        sections_json = model / "sections.json"
+        sections_json = work / "sections.json"
         outputs = {}
         if slice_script.exists():
             done = subprocess.run(
                 [sys.executable, str(slice_script),
                  "--probe", str(model / "axis.mesh.json"),
-                 "--axis-probe", str(model / "axis_probe.json"),
+                 "--axis-probe", str(work / "axis_probe.json"),
                  "--out", str(model / "secciones_perfil.dxf"),
                  "--report", str(model / "secciones_perfil.report.json"),
                  "--sections-json", str(sections_json),
@@ -614,7 +616,7 @@ class DynamoSystem:
             outputs["profile"] = done.returncode == 0
         if sections_json.exists() and details_payload is not None:
             comp = terrain.calibrate_marks(
-                sections_json, model / "section_details.json",
+                sections_json, work / "section_details.json",
                 model / "marks_calibration_5m.json")
             vals = [row["within2cm"] for row in comp["sections"]
                     if row["within2cm"] is not None]
