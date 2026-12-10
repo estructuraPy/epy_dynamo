@@ -306,3 +306,61 @@ def compare_sections(marked_path: Path, details_path: Path,
     Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
                               encoding="utf-8")
     return payload
+
+
+
+def calibrate_marks(marked_path: Path, details_path: Path, out_path: Path,
+                    max_shift: float = 2.5, step: float = 0.05) -> dict:
+    """Propose a lateral/vertical shift per marked section to match Revit."""
+    marked = json.loads(Path(marked_path).read_text(encoding="utf-8-sig"))
+    details = json.loads(Path(details_path).read_text(encoding="utf-8-sig"))
+    profiles = {}
+    for detail in details.get("details", []):
+        name = detail.get("block", "")
+        kind = next((token for token in ("1-1", "2-2", "3-3", "4-4", "5-5")
+                     if token in name), None)
+        if kind is None:
+            continue
+        result = _profile_from_lines(detail.get("geometry", []))
+        if result is not None:
+            profiles.setdefault(kind, []).append(result)
+    rows = []
+    for section in marked.get("stations", []):
+        chains = (section.get("layers") or {}).get("C-ROAD-____-OTLN") or []
+        segments = []
+        for chain in chains:
+            for a, b in zip(chain, chain[1:]):
+                segments.append([a, b])
+        result = _profile_from_segments(segments)
+        station = section.get("station")
+        if result is None:
+            rows.append({"station": station, "type": None, "dx": None,
+                         "dz": None, "within2cm": None})
+            continue
+        offsets, zs = result
+        zs = zs - zs.max()
+        best = None
+        for kind, candidates in profiles.items():
+            for part_offsets, part_zs in candidates:
+                for dx in np.arange(-max_shift, max_shift + step, step):
+                    lo = max(float(offsets.min()), float(part_offsets.min()) + dx)
+                    hi = min(float(offsets.max()), float(part_offsets.max()) + dx)
+                    if hi - lo < 2.0:
+                        continue
+                    grid = np.arange(lo, hi, 0.10)
+                    a = np.interp(grid, offsets, zs)
+                    b = np.interp(grid - dx, part_offsets, part_zs)
+                    dz = float(np.median(a - b))
+                    rmse = float(np.sqrt(np.mean((a - b - dz) ** 2)))
+                    within = float(np.mean(np.abs(a - b - dz) <= 0.02))
+                    if best is None or within > best[3]:
+                        best = (kind, float(dx), dz, within, rmse)
+        rows.append({"station": station, "type": best[0] if best else None,
+                     "dx": round(best[1], 3) if best else None,
+                     "dz": round(best[2], 3) if best else None,
+                     "within2cm": round(best[3], 4) if best else None,
+                     "rmse": round(best[4], 4) if best else None})
+    payload = {"sections": rows}
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return payload
