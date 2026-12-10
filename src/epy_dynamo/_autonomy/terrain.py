@@ -410,3 +410,58 @@ def axis_from_marks(calibration_path: Path, crown_path: Path,
     Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
                               encoding="utf-8")
     return payload
+
+
+
+def extract_full_sections(reference_dir: Path, out_path: Path) -> dict:
+    """Extract the full section drawings (model-space frames) as templates."""
+    import ezdxf
+
+    sections = []
+    for dxf_path in sorted(Path(reference_dir).rglob("C-3*.dxf")):
+        try:
+            doc = ezdxf.readfile(str(dxf_path))
+        except Exception:
+            continue
+        lines = []
+        for e in doc.modelspace():
+            if e.dxftype() != "LINE" or e.dxf.layer != "A-DETL-THIN":
+                continue
+            lines.append((float(e.dxf.start.x), float(e.dxf.start.y),
+                          float(e.dxf.end.x), float(e.dxf.end.y)))
+        horizontals = [(x1, y1, x2, y2) for x1, y1, x2, y2 in lines
+                       if abs(y2 - y1) < 0.5 and abs(x2 - x1) > 10000.0]
+        groups = {}
+        for x1, y1, x2, y2 in horizontals:
+            key = (round(min(x1, x2) / 10.0), round(max(x1, x2) / 10.0))
+            groups.setdefault(key, []).append((x1, y1, x2, y2))
+        for items in groups.values():
+            if len(items) < 2:
+                continue
+            xmin = min(min(i[0], i[2]) for i in items)
+            xmax = max(max(i[0], i[2]) for i in items)
+            ys = [i[1] for i in items]
+            ymin, ymax = min(ys), max(ys)
+            inside = [ln for ln in lines
+                      if xmin - 200 <= max(ln[0], ln[2])
+                      and min(ln[0], ln[2]) <= xmax + 200
+                      and ymin - 200 <= max(ln[1], ln[3])
+                      and min(ln[1], ln[3]) <= ymax + 200
+                      and not (abs(ln[0] - ln[2]) > 10000.0
+                               and abs(ln[1] - ln[3]) < 0.5)]
+            if len(inside) < 20:
+                continue
+            # normalize: x to local offset (center = crown), y to meters above base
+            xs = [v for ln in inside for v in (ln[0], ln[2])]
+            ys2 = [v for ln in inside for v in (ln[1], ln[3])]
+            zmax = max(ys2)
+            xc = sum(xs) / len(xs)
+            geometry = [[round((a - xc) / 1000.0, 4), round((b - zmax) / 1000.0, 4),
+                         round((c - xc) / 1000.0, 4), round((d - zmax) / 1000.0, 4)]
+                        for a, b, c, d in inside]
+            sections.append({"file": dxf_path.stem, "geometry": geometry,
+                             "lines": len(inside), "width_m": round((xmax - xmin) / 1000.0, 2)})
+    payload = {"sections": sections, "count": len(sections)}
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return payload
