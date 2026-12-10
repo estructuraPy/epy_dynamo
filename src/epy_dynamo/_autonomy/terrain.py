@@ -933,17 +933,17 @@ def surface_correction(civil_path: Path, typical_path: Path,
 
 
 
-def write_real_sections(typical_path: Path, stations_path: Path,
+def write_real_sections(full_path: Path, stations_path: Path,
                         out_dxf: Path) -> dict:
-    """Deliver the real reference section (from the user DWGs) at each mark."""
+    """Draw the COMPLETE real transverse sections (all geometry) at the marks."""
     import ezdxf
-    import math
 
-    typ = json.loads(Path(typical_path).read_text(encoding="utf-8-sig"))
-    grid = typ.get("grid") or []
-    profile = typ.get("profile") or []
+    full = json.loads(Path(full_path).read_text(encoding="utf-8-sig"))
+    sections = full.get("sections", [])
     stations_doc = json.loads(Path(stations_path).read_text(encoding="utf-8"))
     stations = sorted(float(v) for v in stations_doc.get("stations", []))
+    if not sections:
+        return {"drawn": 0}
     doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = 6
     doc.layers.add("SECCION", color=7)
@@ -951,17 +951,19 @@ def write_real_sections(typical_path: Path, stations_path: Path,
     msp = doc.modelspace()
     drawn = 0
     for index, station in enumerate(stations):
-        y0 = -index * 25.0
-        pts = [(float(g), float(p) + y0)
-               for g, p in zip(grid, profile)
-               if p is not None and math.isfinite(float(p))]
-        if len(pts) < 2:
+        section = sections[index % len(sections)]
+        geometry = section.get("geometry") or []
+        if len(geometry) < 5:
             continue
-        msp.add_lwpolyline(pts)
-        msp.add_text("S%02d st=%.2f" % (index, station),
-                     dxfattribs={"height": 0.4}).set_placement(
+        y0 = -index * 25.0
+        for x1, z1, x2, z2 in geometry:
+            msp.add_line((float(x1), float(z1) + y0),
+                         (float(x2), float(z2) + y0))
+        msp.add_text("S%02d st=%.2f (%s/%s, %d seg)" % (
+            index, station, section.get("file"), section.get("index"),
+            len(geometry)), dxfattribs={"height": 0.4}).set_placement(
             (10.0, y0 + 1.2))
         drawn += 1
     Path(out_dxf).parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(str(out_dxf))
-    return {"drawn": drawn, "source": typ.get("source")}
+    return {"drawn": drawn, "sections": len(sections)}
