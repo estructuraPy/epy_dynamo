@@ -9,6 +9,57 @@ import ezdxf
 from epy_dynamo._autonomy import appearance, terrain
 
 
+def _one_section_payload():
+    return {
+        "count": 1,
+        "numbers": [1],
+        "gaps": [],
+        "layers": appearance.finalize_layer_table({
+            "A-DETL-THIN": {"color": 151, "lineweight": 18},
+            "A-DETL-GENF": {"color": 92, "lineweight": 18},
+        }),
+        "sections": [{
+            "number": 1,
+            "label": "1-1",
+            "sheet": "C-301",
+            "frame": [0, 16000, 20000, 23500],
+            "anchor": [0, 0],
+            "lines": 5,
+            "hatches": 1,
+            "patterns": ["FP_5"],
+            "geometry": [
+                [-2.0, 0.0, 2.0, 0.0],
+                [-1.0, -1.0, -1.0, 0.0],
+                [1.0, -1.0, 1.0, 0.0],
+                [-2.0, -1.0, 2.0, -1.0],
+                [0.0, -1.0, 0.0, 0.0],
+            ],
+            "geometry_styles": ["A-DETL-THIN"] * 5,
+            "fills": [{
+                "pattern": "FP_5",
+                "solid": False,
+                "color": 7,
+                "loops": [[[0.0, 0.0], [1.0, 0.0],
+                           [1.0, 1.0], [0.0, 1.0]]],
+                "lines": [[45.0, [0.0, 0.0], [0.5, 0.5],
+                           [0.1, -0.1]]],
+                "layer": "A-DETL-GENF",
+                "scale": 1.0,
+                "angle": 0.0,
+                "lineweight": -1,
+            }],
+            "annotations": [
+                {"kind": "mtext", "layer": "G-ANNO-DIMS",
+                 "color": 256, "lineweight": -1,
+                 "position": [0.0, 1.0], "text": "2.00%",
+                 "height": 0.15, "rotation": 0.0, "attachment": 1},
+                {"kind": "line", "layer": "G-ANNO-DIMS",
+                 "color": 256, "lineweight": -1,
+                 "points": [-0.5, 0.5, 0.5, 0.5]},
+            ],
+        }],
+    }
+
 def test_layer_table_and_ensure_layers(tmp_path):
     ref = tmp_path / "ref"
     ref.mkdir()
@@ -81,55 +132,7 @@ def test_collect_annotations_assigns_the_nearest_frame():
 def test_write_real_sections_keeps_geometry_and_styles(tmp_path):
     index = tmp_path / "index.epyx"
     out = tmp_path / "sections.dxf"
-    payload = {
-        "count": 1,
-        "numbers": [1],
-        "gaps": [],
-        "layers": appearance.finalize_layer_table({
-            "A-DETL-THIN": {"color": 151, "lineweight": 18},
-            "A-DETL-GENF": {"color": 92, "lineweight": 18},
-        }),
-        "sections": [{
-            "number": 1,
-            "label": "1-1",
-            "sheet": "C-301",
-            "frame": [0, 16000, 20000, 23500],
-            "anchor": [0, 0],
-            "lines": 5,
-            "hatches": 1,
-            "patterns": ["FP_5"],
-            "geometry": [
-                [-2.0, 0.0, 2.0, 0.0],
-                [-1.0, -1.0, -1.0, 0.0],
-                [1.0, -1.0, 1.0, 0.0],
-                [-2.0, -1.0, 2.0, -1.0],
-                [0.0, -1.0, 0.0, 0.0],
-            ],
-            "geometry_styles": ["A-DETL-THIN"] * 5,
-            "fills": [{
-                "pattern": "FP_5",
-                "solid": False,
-                "color": 7,
-                "loops": [[[0.0, 0.0], [1.0, 0.0],
-                           [1.0, 1.0], [0.0, 1.0]]],
-                "lines": [[45.0, [0.0, 0.0], [0.5, 0.5],
-                           [0.1, -0.1]]],
-                "layer": "A-DETL-GENF",
-                "scale": 1.0,
-                "angle": 0.0,
-                "lineweight": -1,
-            }],
-            "annotations": [
-                {"kind": "mtext", "layer": "G-ANNO-DIMS",
-                 "color": 256, "lineweight": -1,
-                 "position": [0.0, 1.0], "text": "2.00%",
-                 "height": 0.15, "rotation": 0.0, "attachment": 1},
-                {"kind": "line", "layer": "G-ANNO-DIMS",
-                 "color": 256, "lineweight": -1,
-                 "points": [-0.5, 0.5, 0.5, 0.5]},
-            ],
-        }],
-    }
+    payload = _one_section_payload()
     index.write_text(json.dumps(payload), encoding="utf-8")
     written = terrain.write_real_sections(index, None, out)
     assert written["drawn"] == 1
@@ -177,3 +180,24 @@ def test_index_fingerprint_ignores_appearance_fields():
     with_appearance["sections"][0]["geometry_styles"] = ["A-DETL-THIN"]
     assert (appearance.index_geometry_fingerprint(base)
             == appearance.index_geometry_fingerprint(with_appearance))
+
+def test_render_sheets_pdf(tmp_path):
+    import pytest
+
+    pytest.importorskip("fitz")
+    pytest.importorskip("PIL")
+    from epy_dynamo._autonomy import appearance_render
+
+    index = tmp_path / "index.epyx"
+    dxf = tmp_path / "sections.dxf"
+    index.write_text(json.dumps(_one_section_payload()), encoding="utf-8")
+    terrain.write_real_sections(index, None, dxf)
+    pdf = appearance_render.render_sheets_pdf(
+        index, dxf, tmp_path / "planos.pdf")
+    assert pdf.exists()
+    assert pdf.stat().st_size > 1000
+    import fitz
+
+    doc = fitz.open(pdf)
+    assert doc.page_count == 1
+    doc.close()
