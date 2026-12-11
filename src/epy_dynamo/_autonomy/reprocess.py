@@ -486,7 +486,7 @@ def _run_stages(
     config_path: Path, root: Path, version: str, *, render: bool,
 ) -> list[str]:
     """Cadena determinista de secciones, corredor, apariencia y subrasante."""
-    from epy_dynamo._autonomy import appearance_job, terrain
+    from epy_dynamo._autonomy import continuous_delivery, terrain
 
     config = open_config(config_path)
     work = root / WORK
@@ -494,9 +494,6 @@ def _run_stages(
     reference = root / REFERENCE
     index = work / "sections_index.epyx"
     terrain.index_sections(reference, index)
-    coverage = terrain.structure_coverage(index, reference)
-    (work / "structure_coverage.epyx").write_text(
-        json.dumps(coverage, ensure_ascii=False, indent=1), encoding="utf-8")
     axis_crown = work / "axis_crown.epyx"
     mesh = root / MODEL_DIR / "axis.mesh.json"
     native = work / "civil_native.epyx"
@@ -520,13 +517,8 @@ def _run_stages(
         "tolerance_m": 0.01, "sections": rows, "count": len(rows),
         "mean": round(mean, 4), "min": round(worst, 4),
     }, ensure_ascii=False, indent=1), encoding="utf-8")
-    result = appearance_job.apply_appearance(config_path, render=render)
-    warnings: list[str] = []
-    if not result.get("ok"):
-        warnings.append(str(result.get("error")))
-    dxf = root / MODEL_DIR / "SECCIONES_REALES_ENTREGA.dxf"
-    if dxf.is_file():
-        _subgrade(dxf)
+    warnings = continuous_delivery.build(
+        Path(config_path), root, version=version, render=render)
     return warnings
 
 
@@ -553,6 +545,7 @@ def _package_delivery(
             work / "corridor_sections.report.json",
         "evidencia/tin_topo.report.json": work / "tin_topo.report.json",
         "evidencia/appearance.epyx": work / "appearance.epyx",
+        "TOPOGRAFIA_PE1.dwg": root / CORRIDOR_DIR / "TOPOGRAFIA_PE1.dwg",
     }
     corridor = root / CORRIDOR_DIR / f"Civil_Corredor_{version}.dwg"
     if corridor.is_file():
@@ -568,15 +561,29 @@ def _package_delivery(
     metrics = ""
     if acceptance.is_file():
         data = json.loads(acceptance.read_text(encoding="utf-8-sig"))
+        sections = data.get("sections") or []
+        rod = sum(s.get("steps_rodamiento", 0) for s in sections)
+        jard = sum(s.get("steps_jardinera", 0) for s in sections)
         metrics = (
-            f"- AceptaciÃ³n 1 cm: {data.get('mean')} media / "
-            f"{data.get('min')} mÃ­n.\n"
+            f"- Aceptacion 1 cm: {data.get('mean')} media / "
+            f"{data.get('min')} min ({rod} rodamiento; {jard} jardinera).\n"
         )
+    structure = ""
+    coverage_path = work / "structure_coverage.epyx"
+    if coverage_path.is_file():
+        coverage = json.loads(coverage_path.read_text(encoding="utf-8-sig"))
+        structure = (
+            f"- Estructura: {coverage.get('fills')} rellenos + "
+            f"{coverage.get('annotations')} anotaciones de la referencia; "
+            f"{coverage.get('raw_reference_steps')} pasos no-jardinera "
+            "no replicados.\n"
+        )
+    topo = "- Topografia: TOPOGRAFIA_PE1.dwg + tin_topo.report.json.\n"
     leeme = (
         f"# ENTREGA {version}\n\n"
         f"Generada: {_now()}\n"
-        f"Paquete: {package.path.name} ({package.sha256[:16]}â€¦)\n\n"
-        f"{metrics}"
+        f"Paquete: {package.path.name} ({package.sha256[:16]})\n\n"
+        f"{metrics}{structure}{topo}"
         "- Snapshot kepy: `proyecto.kepy`.\n"
         "- Evidencia: `evidencia/`.\n"
     )
