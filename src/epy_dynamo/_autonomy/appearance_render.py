@@ -66,7 +66,7 @@ def _render_crop(doc, box, target: Path, width_mm: float = 300.0,
                  hide_layers: tuple[str, ...] = ("G-ANNO-NPLT",
                                                  "Defpoints"),
                  plot_style: bool = False, as_png: bool = False,
-                 dpi: int = 300) -> Path:
+                 dpi: int = 120) -> Path:
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import (
         BackgroundPolicy,
@@ -118,8 +118,8 @@ def _render_crop(doc, box, target: Path, width_mm: float = 300.0,
                 margins=Margins(0, 0, 0, 0))
     png = backend.get_pixmap_bytes(
         page,
-        settings=Settings(fit_page=True, max_stroke_width=1.1,
-                          min_stroke_width=0.35),
+        settings=Settings(fit_page=True, max_stroke_width=0.7,
+                          min_stroke_width=0.15),
         dpi=dpi)
     from PIL import Image
 
@@ -155,12 +155,14 @@ def render_comparison_pdf(index_path: Path, out_dxf: Path,
             sheet = str(section.get("sheet") or "")
             anchor = [float(value) for value in section.get("anchor", [0, 0])]
             y0 = -index * 30.0
-            ref_box = (anchor[0] - VIEW_HALF * 1000.0,
-                       anchor[0] + VIEW_HALF * 1000.0,
-                       anchor[1] + VIEW_BOTTOM * 1000.0,
-                       anchor[1] + VIEW_TOP * 1000.0)
-            del_box = (-VIEW_HALF, VIEW_HALF,
-                       y0 + VIEW_BOTTOM, y0 + VIEW_TOP)
+            _vbox = _validation_box(section)
+            if _vbox is None:
+                _vbox = (-VIEW_HALF, VIEW_HALF, VIEW_BOTTOM, VIEW_TOP)
+            ref_box = (anchor[0] + _vbox[0] * 1000.0,
+                       anchor[0] + _vbox[1] * 1000.0,
+                       anchor[1] + _vbox[2] * 1000.0,
+                       anchor[1] + _vbox[3] * 1000.0)
+            del_box = (_vbox[0], _vbox[1], y0 + _vbox[2], y0 + _vbox[3])
             ref_doc = reference_docs.get(sheet)
             if ref_doc is None:
                 ref_path = next(Path(reference_dir).rglob(
@@ -169,12 +171,17 @@ def render_comparison_pdf(index_path: Path, out_dxf: Path,
                     continue
                 ref_doc = ezdxf.readfile(str(ref_path))
                 reference_docs[sheet] = ref_doc
+            _hide = ("G-ANNO-NPLT", "Defpoints", "C-TOPO",
+                     "C-TOPO-PATT", "C-TOPO-HDLN", "C-TOPO-SDVS",
+                     "TERRENO")
             top = _render_crop(
-                ref_doc, ref_box, work / f"ref_{index}.jpg",
-                hide_layers=HIDE_PLOT_LAYERS, plot_style=True)
+                ref_doc, ref_box, work / f"ref_{index}.png",
+                width_mm=300.0, hide_layers=_hide, as_png=False,
+                dpi=150)
             bottom = _render_crop(
-                delivery, del_box, work / f"del_{index}.jpg",
-                hide_layers=HIDE_PLOT_LAYERS, plot_style=True)
+                delivery, del_box, work / f"del_{index}.png",
+                width_mm=300.0, hide_layers=_hide, as_png=False,
+                dpi=150)
             page = pdf.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
             page.insert_text(
                 (36, 24),
