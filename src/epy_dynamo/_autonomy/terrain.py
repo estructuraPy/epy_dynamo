@@ -1935,6 +1935,10 @@ def top_line_diagnostic(corridor_path: Path, index_path: Path,
         zr = _top_on_grid(segments_r, grid)
         _, zc = _clean_top_line(grid, zc)
         _, zr = _clean_top_line(grid, zr)
+        from epy_dynamo._autonomy.continuous import level_steps, planter_bands
+        _bands = planter_bands(sections[number]) if number in sections else []
+        _, zc = level_steps(grid, zc, _bands)
+        _, zr = level_steps(grid, zr, _bands)
         from epy_dynamo._autonomy import continuous
 
         bands = continuous.planter_bands(sections[number])
@@ -2040,6 +2044,10 @@ def render_sections_png(corridor_path: Path, index_path: Path,
         zr = _top_on_grid(segments_r, grid)
         _, zc = _clean_top_line(grid, zc)
         _, zr = _clean_top_line(grid, zr)
+        from epy_dynamo._autonomy.continuous import level_steps, planter_bands
+        _bands = planter_bands(sections[number]) if number in sections else []
+        _, zc = level_steps(grid, zc, _bands)
+        _, zr = level_steps(grid, zr, _bands)
         mask = np.isfinite(zc) & np.isfinite(zr)
         if mask.sum() < 20:
             continue
