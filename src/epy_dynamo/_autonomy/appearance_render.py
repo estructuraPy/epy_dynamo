@@ -56,7 +56,8 @@ def _inside(entity, box) -> bool:
 def _render_crop(doc, box, target: Path, width_mm: float = 300.0,
                  hide_layers: tuple[str, ...] = ("G-ANNO-NPLT",
                                                  "Defpoints"),
-                 plot_style: bool = False) -> Path:
+                 plot_style: bool = False, as_png: bool = False,
+                 dpi: int = 120) -> Path:
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import (
         BackgroundPolicy,
@@ -98,11 +99,14 @@ def _render_crop(doc, box, target: Path, width_mm: float = 300.0,
         page,
         settings=Settings(fit_page=True, max_stroke_width=0.7,
                           min_stroke_width=0.15),
-        dpi=120)
+        dpi=dpi)
     from PIL import Image
 
     image = Image.open(BytesIO(png)).convert("RGB")
-    image.save(target, "JPEG", quality=85, optimize=True)
+    if as_png:
+        image.save(target, "PNG")
+    else:
+        image.save(target, "JPEG", quality=85, optimize=True)
     return target
 
 
@@ -302,3 +306,85 @@ def render_sheets_pdf(index_path: Path, out_dxf: Path,
     pdf.save(str(out_pdf))
     pdf.close()
     return out_pdf
+
+
+def _validation_box(section: dict) -> tuple[float, float, float, float] | None:
+    """Tight crop in section-relative meters: geometry, fills and labels."""
+    xs: list[float] = []
+    zs: list[float] = []
+    for row in section.get("geometry") or []:
+        xs.extend((float(row[0]), float(row[2])))
+        zs.extend((float(row[1]), float(row[3])))
+    for fill in section.get("fills") or []:
+        for loop in fill.get("loops") or []:
+            for point in loop:
+                xs.append(float(point[0]))
+                zs.append(float(point[1]))
+    for ann in section.get("annotations") or []:
+        position = ann.get("position") or []
+        if len(position) >= 2:
+            xs.append(float(position[0]))
+            zs.append(float(position[1]))
+        points = ann.get("points") or []
+        for k in range(0, len(points) - 1, 2):
+            xs.append(float(points[k]))
+            zs.append(float(points[k + 1]))
+        for loop in ann.get("loops") or []:
+            for point in loop:
+                xs.append(float(point[0]))
+                zs.append(float(point[1]))
+    if len(xs) < 2 or len(zs) < 2:
+        return None
+    margin = 0.2
+    return (min(xs) - margin, max(xs) + margin,
+            min(zs) - margin, max(zs) + margin)
+
+
+def render_validation_images(index_path: Path, out_dxf: Path,
+                             reference_dir: Path, out_dir: Path,
+                             width_mm: float = 300.0,
+                             dpi: int = 150) -> dict:
+    """Write one reference and one Civil PNG per section, same scale."""
+    import ezdxf
+
+    payload = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
+    sections = payload.get("sections", [])
+    if not sections:
+        raise ValueError("el indice no trae secciones")
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    delivery = ezdxf.readfile(str(out_dxf))
+    docs: dict[str, object] = {}
+    written: list[str] = []
+    for index, section in enumerate(sections):
+        box = _validation_box(section)
+        if box is None:
+            continue
+        number = int(section.get("number") or index + 1)
+        label = str(section.get("label") or f"{number}-{number}")
+        tag = label.replace("-", "_")
+        sheet = str(section.get("sheet") or "")
+        anchor = [float(value) for value in section.get("anchor", [0, 0])]
+        y0 = -index * 30.0
+        ref_doc = docs.get(sheet)
+        if ref_doc is None:
+            ref_path = next(Path(reference_dir).rglob(sheet + ".dxf"), None)
+            if ref_path is None:
+                continue
+            ref_doc = ezdxf.readfile(str(ref_path))
+            docs[sheet] = ref_doc
+        ref_box = (anchor[0] + box[0] * 1000.0,
+                   anchor[0] + box[1] * 1000.0,
+                   anchor[1] + box[2] * 1000.0,
+                   anchor[1] + box[3] * 1000.0)
+        del_box = (box[0], box[1], y0 + box[2], y0 + box[3])
+        hide = ("G-ANNO-NPLT", "Defpoints", "C-TOPO", "C-TOPO-PATT",
+                "C-TOPO-HDLN", "C-TOPO-SDVS", "TERRENO")
+        _render_crop(ref_doc, ref_box, out / f"transversal_{tag}_a.png",
+                     width_mm=width_mm, hide_layers=hide,
+                     as_png=True, dpi=dpi)
+        _render_crop(delivery, del_box, out / f"transversal_{tag}_b.png",
+                     width_mm=width_mm, hide_layers=hide,
+                     as_png=True, dpi=dpi)
+        written.append(tag)
+    return {"sections": len(written), "files": written}
