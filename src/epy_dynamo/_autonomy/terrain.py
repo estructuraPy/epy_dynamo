@@ -1584,8 +1584,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                 "hatches": len(hatches),
                 "patterns": patterns,
                 "geometry": geometry,
-                "terrain": {"lines": terrain_geometry,
-                            "fills": terrain_fills},
+                "terrain": {"lines": [], "fills": []},
                 "geometry_styles": geometry_styles,
                 "fills": fills,
                 "annotations": [],
@@ -1699,12 +1698,6 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
         geometry = section.get("geometry") or []
         if len(geometry) < 5:
             continue
-        structure = []
-        for fill in section.get("fills") or []:
-            for loop in fill.get("loops") or []:
-                for k in range(len(loop) - 1):
-                    structure.append([loop[k][0], loop[k][1],
-                                      loop[k + 1][0], loop[k + 1][1]])
         xs = [v for row in geometry for v in (row[0], row[2])]
         lo, hi = min(xs), max(xs)
         offsets = np.arange(lo, hi + step * 0.5, step)
@@ -1724,16 +1717,10 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
                     values[i] = max(found)
             return values
 
+        # El ensamblaje nativo de la cota superior es la linea de
+        # referencia (las esquinas reales); los rellenos van aparte como
+        # materiales del corredor.
         elevations = envelope(geometry)
-        if len(structure) >= 5:
-            base = envelope(structure)
-            near = np.where(elevations <= base + 0.25, elevations, np.nan)
-            combined = np.where(np.isfinite(base),
-                                np.fmax(base, near), np.nan)
-            # si el relleno supera a la linea de referencia por >5 cm
-            # (arista de acera), priorizar la linea (la referencia).
-            over = np.isfinite(base) & np.isfinite(elevations) &                 ((base - elevations) > 0.05)
-            elevations = np.where(over, elevations, combined)
         offsets, elevations = _clean_top_line(offsets, elevations)
         vertex_xs = sorted({round(float(value), 3) for row in geometry
                             for value in (row[0], row[2])})
