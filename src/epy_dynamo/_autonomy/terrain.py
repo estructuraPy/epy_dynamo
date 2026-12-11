@@ -1728,8 +1728,12 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
         if len(structure) >= 5:
             base = envelope(structure)
             near = np.where(elevations <= base + 0.25, elevations, np.nan)
-            elevations = np.where(np.isfinite(base),
-                                  np.fmax(base, near), np.nan)
+            combined = np.where(np.isfinite(base),
+                                np.fmax(base, near), np.nan)
+            # si el relleno supera a la linea de referencia por >5 cm
+            # (arista de acera), priorizar la linea (la referencia).
+            over = np.isfinite(base) & np.isfinite(elevations) &                 ((base - elevations) > 0.05)
+            elevations = np.where(over, elevations, combined)
         offsets, elevations = _clean_top_line(offsets, elevations)
         vertex_xs = sorted({round(float(value), 3) for row in geometry
                             for value in (row[0], row[2])})
@@ -1931,6 +1935,11 @@ def top_line_diagnostic(corridor_path: Path, index_path: Path,
         zr = _top_on_grid(segments_r, grid)
         _, zc = _clean_top_line(grid, zc)
         _, zr = _clean_top_line(grid, zr)
+        from epy_dynamo._autonomy import continuous
+
+        bands = continuous.planter_bands(sections[number])
+        grid, zc = continuous.level_steps(grid, zc, bands)
+        grid, zr = continuous.level_steps(grid, zr, bands)
         mask = np.isfinite(zc) & np.isfinite(zr)
         if mask.sum() < 20:
             continue
