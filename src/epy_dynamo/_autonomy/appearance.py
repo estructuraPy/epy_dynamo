@@ -228,7 +228,7 @@ def annotation_record(entity, xc: float, zc: float) -> dict | None:
         return {
             "kind": "line",
             "layer": layer,
-            "color": 256,
+            "color": _color(entity.dxf.get("color", 256)),
             "lineweight": lineweight,
             "points": [
                 round((float(start.x) - xc) / 1000.0, 4),
@@ -242,7 +242,7 @@ def annotation_record(entity, xc: float, zc: float) -> dict | None:
         return {
             "kind": "text",
             "layer": layer,
-            "color": 256,
+            "color": _color(entity.dxf.get("color", 256)),
             "lineweight": lineweight,
             "position": [
                 round((float(insert.x) - xc) / 1000.0, 4),
