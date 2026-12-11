@@ -486,7 +486,7 @@ def _run_stages(
     config_path: Path, root: Path, version: str, *, render: bool,
 ) -> list[str]:
     """Cadena determinista de secciones, corredor, apariencia y subrasante."""
-    from epy_dynamo._autonomy import continuous_delivery, terrain
+    from epy_dynamo._autonomy import terrain
 
     config = open_config(config_path)
     work = root / WORK
@@ -494,6 +494,9 @@ def _run_stages(
     reference = root / REFERENCE
     index = work / "sections_index.epyx"
     terrain.index_sections(reference, index)
+    coverage = terrain.structure_coverage(index, reference)
+    (work / "structure_coverage.epyx").write_text(
+        json.dumps(coverage, ensure_ascii=False, indent=1), encoding="utf-8")
     axis_crown = work / "axis_crown.epyx"
     mesh = root / MODEL_DIR / "axis.mesh.json"
     native = work / "civil_native.epyx"
@@ -509,16 +512,23 @@ def _run_stages(
     _run_civil_corridor(config, root, request, extract, version)
     diagnostic = terrain.top_line_diagnostic(
         work / "corridor_sections.report.json", index,
-        axis_crown, work / "top_line_diag.epyx")
+        axis_crown, work / "top_line_diag.epyx", tol=0.001)
     rows = diagnostic["sections"]
-    mean = sum(row["within_2cm"] for row in rows) / max(len(rows), 1)
-    worst = min(row["within_2cm"] for row in rows) if rows else 0.0
+    mean = sum(row["within_1mm"] for row in rows) / max(len(rows), 1)
+    worst = min(row["within_1mm"] for row in rows) if rows else 0.0
     (work / "corridor_acceptance.epyx").write_text(json.dumps({
-        "tolerance_m": 0.01, "sections": rows, "count": len(rows),
+        "tolerance_m": 0.001, "sections": rows, "count": len(rows),
         "mean": round(mean, 4), "min": round(worst, 4),
     }, ensure_ascii=False, indent=1), encoding="utf-8")
-    warnings = continuous_delivery.build(
-        Path(config_path), root, version=version, render=render)
+    from epy_dynamo._autonomy import appearance_job
+
+    result = appearance_job.apply_appearance(config_path, render=render)
+    warnings: list[str] = []
+    if not result.get("ok"):
+        warnings.append(str(result.get("error")))
+    dxf = root / MODEL_DIR / "SECCIONES_REALES_ENTREGA.dxf"
+    if dxf.is_file():
+        _subgrade(dxf)
     return warnings
 
 
@@ -565,7 +575,7 @@ def _package_delivery(
         rod = sum(s.get("steps_rodamiento", 0) for s in sections)
         jard = sum(s.get("steps_jardinera", 0) for s in sections)
         metrics = (
-            f"- Aceptacion 1 cm: {data.get('mean')} media / "
+            f"- Aceptacion 1 mm: {data.get('mean')} media / "
             f"{data.get('min')} min ({rod} rodamiento; {jard} jardinera).\n"
         )
     structure = ""
@@ -573,10 +583,8 @@ def _package_delivery(
     if coverage_path.is_file():
         coverage = json.loads(coverage_path.read_text(encoding="utf-8-sig"))
         structure = (
-            f"- Estructura: {coverage.get('fills')} rellenos + "
-            f"{coverage.get('annotations')} anotaciones de la referencia; "
-            f"{coverage.get('raw_reference_steps')} pasos no-jardinera "
-            "no replicados.\n"
+            f"- Estructura (1 mm): {coverage.get('mean')} media / "
+            f"{coverage.get('min')} min; exact={coverage.get('exact')}.\n"
         )
     topo = "- Topografia: TOPOGRAFIA_PE1.dwg + tin_topo.report.json.\n"
     leeme = (

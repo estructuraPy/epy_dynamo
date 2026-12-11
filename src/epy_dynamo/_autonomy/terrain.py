@@ -1779,9 +1779,8 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
             keep = np.isfinite(elevations)
         if keep.sum() < 5:
             continue
-        from epy_dynamo._autonomy.continuous import level_assembly
-        offsets_kept, elevations_kept = level_assembly(
-            offsets[keep], elevations[keep], section)
+        offsets_kept = offsets[keep]
+        elevations_kept = elevations[keep]
         assemblies.append({
             "number": section["number"],
             "label": section.get("label"),
@@ -1900,7 +1899,7 @@ def _top_on_grid(segments, grid):
 
 def top_line_diagnostic(corridor_path: Path, index_path: Path,
                         axis_path: Path, out_path: Path,
-                        numbers=None, tol: float = 0.01) -> dict:
+                        numbers=None, tol: float = 0.001) -> dict:
     """Quantify the top-surface line: crown, steps (curb/vado) and error."""
     corridor = json.loads(Path(corridor_path).read_text(encoding="utf-8-sig"))
     index = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
@@ -1935,15 +1934,6 @@ def top_line_diagnostic(corridor_path: Path, index_path: Path,
         zr = _top_on_grid(segments_r, grid)
         _, zc = _clean_top_line(grid, zc)
         _, zr = _clean_top_line(grid, zr)
-        from epy_dynamo._autonomy.continuous import level_steps, planter_bands
-        _bands = planter_bands(sections[number]) if number in sections else []
-        _, zc = level_steps(grid, zc, _bands)
-        _, zr = level_steps(grid, zr, _bands)
-        from epy_dynamo._autonomy import continuous
-
-        bands = continuous.planter_bands(sections[number])
-        grid, zc = continuous.level_steps(grid, zc, bands)
-        grid, zr = continuous.level_steps(grid, zr, bands)
         mask = np.isfinite(zc) & np.isfinite(zr)
         if mask.sum() < 20:
             continue
@@ -1993,7 +1983,7 @@ def top_line_diagnostic(corridor_path: Path, index_path: Path,
             "crown_offset": crown_offsets,
             "max_error_m": round(float(np.nanmax(error[mask])), 3),
             "max_error_offset": round(float(grid[mask][np.argmax(error[mask])]), 3),
-            "within_2cm": round(score, 4),
+            "within_1mm": round(score, 4),
             "steps": steps,
             "steps_rodamiento": sum(1 for item in steps
                                     if not item["jardinera"]),
@@ -2044,10 +2034,6 @@ def render_sections_png(corridor_path: Path, index_path: Path,
         zr = _top_on_grid(segments_r, grid)
         _, zc = _clean_top_line(grid, zc)
         _, zr = _clean_top_line(grid, zr)
-        from epy_dynamo._autonomy.continuous import level_steps, planter_bands
-        _bands = planter_bands(sections[number]) if number in sections else []
-        _, zc = level_steps(grid, zc, _bands)
-        _, zr = level_steps(grid, zr, _bands)
         mask = np.isfinite(zc) & np.isfinite(zr)
         if mask.sum() < 20:
             continue
