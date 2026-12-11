@@ -18,7 +18,6 @@ instantÃ¡neo.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import os
@@ -483,7 +482,8 @@ def _subgrade(dxf_path: Path) -> int:
 
 
 def _run_stages(
-    config_path: Path, root: Path, version: str, *, render: bool,
+    config_path: str | Path, root: Path, version: str, *, render: bool,
+    topografia: bool = False,
 ) -> list[str]:
     """Cadena determinista de secciones, corredor, apariencia y subrasante."""
     from epy_dynamo._autonomy import terrain
@@ -523,21 +523,16 @@ def _run_stages(
     from epy_dynamo._autonomy import appearance_job
 
     result = appearance_job.apply_appearance(
-        config_path, render=render, force=True)
+        config_path, render=render, force=True, topografia=topografia)
     warnings: list[str] = []
     if not result.get("ok"):
         warnings.append(str(result.get("error")))
-    dxf = root / MODEL_DIR / "SECCIONES_REALES_ENTREGA.dxf"
-    if dxf.is_file():
-        _subgrade(dxf)
     return warnings
 
 
 def _package_delivery(
     config_path: Path, root: Path, version: str, package: ModelPackage,
 ) -> Path:
-    from epy_dynamo._autonomy.versioning import ProjectVersions
-
     folder = root / DELIVERY / f"ENTREGA_{version}"
     work = root / WORK
     files = {
@@ -597,18 +592,7 @@ def _package_delivery(
         "- Evidencia: `evidencia/`.\n"
     )
     (folder / "LEEME.md").write_text(leeme, encoding="utf-8")
-    zip_path = root / DELIVERY / f"ENTREGA_{version}.zip"
-    zip_path.unlink(missing_ok=True)
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
-        for item in sorted(folder.rglob("*")):
-            if item.is_file():
-                archive.write(item, item.relative_to(folder))
-    with contextlib.suppress(Exception):
-        ProjectVersions(root).pack_zepy(
-            root / DELIVERY / f"entrega_{version}.zepy",
-            [str(package.path)],
-        )
-    return zip_path
+    return folder
 
 
 def apply_model_change(
@@ -618,11 +602,14 @@ def apply_model_change(
     dry_run: bool = False,
     force: bool = False,
     render: bool = True,
+    topografia: bool | None = None,
 ) -> dict[str, Any]:
     """Reprocesar un paquete nuevo de principio a fin (o en seco)."""
     if not isinstance(package, ModelPackage):
         package = inspect_package(package)
     config = open_config(config_path)
+    if topografia is None:
+        topografia = bool(getattr(config.stages, "topografia", False))
     root = Path(config.project.root)
     plan = plan_model_change(config_path, package)
     if dry_run:
@@ -647,7 +634,8 @@ def apply_model_change(
         started = time.time()
         if "index" in plan.stages or force:
             report["warnings"] += _run_stages(
-                Path(config_path), root, package.version, render=render)
+                Path(config_path), root, package.version, render=render,
+                topografia=topografia)
             report["stages"]["sections"] = {
                 "seconds": round(time.time() - started, 2)}
         else:
@@ -703,10 +691,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--no-render", action="store_true")
+    parser.add_argument("--topografia", dest="topografia", action="store_true",
+                        default=None,
+                        help="dibujar la linea de superficie de la topografia")
+    parser.add_argument("--sin-topografia", dest="topografia",
+                        action="store_false",
+                        help="no dibujar la topografia")
     args = parser.parse_args(argv)
     result = apply_model_change(
         args.config, args.input, dry_run=args.dry_run,
-        force=args.force, render=not args.no_render)
+        force=args.force, render=not args.no_render,
+        topografia=args.topografia)
     print(json.dumps(result, indent=1, ensure_ascii=False, default=str))
     return 0 if result.get("ok") else 1
 
