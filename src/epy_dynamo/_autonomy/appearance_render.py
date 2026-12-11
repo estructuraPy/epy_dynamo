@@ -17,6 +17,7 @@ VIEW_BOTTOM = -3.3
 PLOT_COLORS = {
     "A-DETL-THIN": 250,
     "A-DETL-GENF": 250,
+    "A-DETL-GRID": 250,
     "A-FLOR-LEVL": 250,
     "G-ANNO-DIMS": 250,
     "G-ANNO-TEXT": 250,
