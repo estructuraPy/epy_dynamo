@@ -993,7 +993,7 @@ def write_real_sections(index_path: Path, stations_path: Path | None,
             fill_count += 1
         try:
             if "TERRENO" not in doc.layers:
-                doc.layers.add("TERRENO", color=8)
+                doc.layers.add("TERRENO", color=3)
         except Exception:
             pass
         terrain = section.get("terrain") or {}
@@ -1032,8 +1032,8 @@ def write_real_sections(index_path: Path, stations_path: Path | None,
                 msp.add_line(
                     (float(row[0]), float(row[1]) + y0),
                     (float(row[2]), float(row[3]) + y0),
-                    dxfattribs={"layer": "TERRENO", "color": 256,
-                                "lineweight": -1})
+                    dxfattribs={"layer": "TERRENO", "color": 3,
+                                "lineweight": 35})
         styles = section.get("geometry_styles") or []
         for position, row in enumerate(geometry):
             layer = styles[position] if position < len(styles) else \
@@ -1053,7 +1053,7 @@ def write_real_sections(index_path: Path, stations_path: Path | None,
             section.get("label") or section.get("number"))
         msp.add_text(
             title,
-            dxfattribs={"height": 0.14, "layer": "G-ANNO-TTLB",
+            dxfattribs={"height": 0.24, "layer": "G-ANNO-TTLB",
                         "color": 256, "lineweight": -1}).set_placement(
             (min(xs), max(zs) + y0 + 0.22))
         diagnostic = (
@@ -1062,7 +1062,7 @@ def write_real_sections(index_path: Path, stations_path: Path | None,
             "rellenos")
         msp.add_text(
             diagnostic,
-            dxfattribs={"height": 0.07, "layer": "G-ANNO-NPLT",
+            dxfattribs={"height": 0.12, "layer": "G-ANNO-NPLT",
                         "color": 256, "lineweight": -1}).set_placement(
             (min(xs), y0 - 2.45))
         drawn += 1
@@ -1098,7 +1098,7 @@ def _write_annotation(msp, record: dict, y0: float) -> bool:
         position = record.get("position") or []
         if len(position) < 2:
             return False
-        height = float(record.get("height") or 0.1)
+        height = float(record.get("height") or 0.1) * 1.6
         rotation = float(record.get("rotation") or 0.0)
         text = str(record.get("text") or "")
         if kind == "text":
@@ -2157,6 +2157,113 @@ def _clean_top_line(offsets, values, min_depth: float = 0.03,
     cleaned[x < xk[0]] = np.nan
     cleaned[x > xk[-1]] = np.nan
     return x, cleaned
+
+
+def surface_segments(geometry, step: float = 0.05,
+                     tol: float = 0.0015) -> list:
+    """Upper envelope of a section geometry as a clean surface polyline.
+
+    Returns consecutive ``[x1, z1, x2, z2]`` segments (section meters) of the
+    top surface, collinear points removed.  This is the optional topography
+    surface line: it shows where the levels reach instead of the Civil TIN
+    triangle wireframe.
+    """
+    grid = np.asarray(geometry, float)
+    if grid.ndim != 2 or len(grid) < 5:
+        return []
+    xs = np.r_[grid[:, 0], grid[:, 2]]
+    lo, hi = float(xs.min()), float(xs.max())
+    if hi - lo < 1e-6:
+        return []
+    samples = np.arange(lo, hi + step * 0.5, step)
+    envelope = np.full(samples.shape, np.nan)
+    for x1, z1, x2, z2 in grid:
+        if abs(x2 - x1) < 1e-9:
+            continue
+        if x1 < x2:
+            a, za, b, zb = x1, z1, x2, z2
+        else:
+            a, za, b, zb = x2, z2, x1, z1
+        mask = (samples >= a - 1e-9) & (samples <= b + 1e-9)
+        if not mask.any():
+            continue
+        values = za + (samples[mask] - a) / (b - a) * (zb - za)
+        envelope[mask] = np.fmax(envelope[mask], values)
+    finite = np.isfinite(envelope)
+    if finite.sum() < 2:
+        return []
+    idx = np.flatnonzero(finite)
+    runs = []
+    start = previous = int(idx[0])
+    for value in idx[1:]:
+        value = int(value)
+        if value == previous + 1:
+            previous = value
+            continue
+        runs.append((start, previous))
+        start = previous = value
+    runs.append((start, previous))
+    first, last = max(runs, key=lambda run: run[1] - run[0])
+    px = samples[first:last + 1]
+    pz = envelope[first:last + 1]
+    if px.size < 2:
+        return []
+    keep = np.zeros(px.size, dtype=bool)
+    keep[0] = keep[-1] = True
+    stack = [(0, px.size - 1)]
+    while stack:
+        i, j = stack.pop()
+        if j <= i + 1:
+            continue
+        ax, az = px[i], pz[i]
+        bx, bz = px[j], pz[j]
+        dx, dz = bx - ax, bz - az
+        norm = float(np.hypot(dx, dz))
+        if norm < 1e-12:
+            distance = np.hypot(px[i + 1:j] - ax, pz[i + 1:j] - az)
+        else:
+            distance = np.abs(dx * (pz[i + 1:j] - az)
+                              - dz * (px[i + 1:j] - ax)) / norm
+        if distance.size == 0:
+            continue
+        offset = int(np.argmax(distance))
+        if float(distance[offset]) > tol:
+            middle = i + 1 + offset
+            keep[middle] = True
+            stack.append((i, middle))
+            stack.append((middle, j))
+    xs_keep = px[keep]
+    zs_keep = pz[keep]
+    rows = []
+    for a, za, b, zb in zip(xs_keep[:-1], zs_keep[:-1],
+                            xs_keep[1:], zs_keep[1:]):
+        if abs(b - a) < 1e-9:
+            continue
+        rows.append([round(float(a), 4), round(float(za), 4),
+                     round(float(b), 4), round(float(zb), 4)])
+    return rows
+
+
+def apply_surface(index_path: Path, step: float = 0.05) -> dict:
+    """Inject the topography surface line into an indexed sections file.
+
+    Each section gets the upper envelope of its own geometry as a single
+    clean surface polyline (``terrain.lines``), no triangles and no fills.
+    """
+    payload = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
+    segments = 0
+    sections = 0
+    for section in payload.get("sections") or []:
+        rows = surface_segments(section.get("geometry") or [], step=step)
+        section["terrain"] = {"lines": rows, "fills": [],
+                              "surface": True}
+        segments += len(rows)
+        sections += 1 if rows else 0
+    Path(index_path).write_text(
+        json.dumps(payload, ensure_ascii=False, indent=1),
+        encoding="utf-8")
+    return {"sections": sections, "segments": segments}
+
 
 def structure_coverage(index_path: Path, reference_dir: Path,
                        tolerance: float = 0.001, step: float = 0.02) -> dict:

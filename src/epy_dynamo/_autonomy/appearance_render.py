@@ -17,13 +17,16 @@ VIEW_BOTTOM = -3.3
 PLOT_COLORS = {
     "A-DETL-THIN": 250,
     "A-DETL-GENF": 250,
-    "A-FLOR-LEVL": 9,
-    "G-ANNO-DIMS": 1,
-    "G-ANNO-TEXT": 8,
+    "A-FLOR-LEVL": 250,
+    "G-ANNO-DIMS": 250,
+    "G-ANNO-TEXT": 250,
     "G-ANNO-TTLB": 250,
     "C-ROAD": 250,
-    "C-TOPO": 8,
+    "C-TOPO": 250,
 }
+
+HIDE_PLOT_LAYERS = ("G-ANNO-NPLT", "Defpoints", "C-TOPO", "C-TOPO-PATT",
+                    "C-TOPO-HDLN", "C-TOPO-SDVS", "TERRENO")
 
 
 def _preview_colors(doc, plot_style: bool = False) -> None:
@@ -57,7 +60,7 @@ def _render_crop(doc, box, target: Path, width_mm: float = 300.0,
                  hide_layers: tuple[str, ...] = ("G-ANNO-NPLT",
                                                  "Defpoints"),
                  plot_style: bool = False, as_png: bool = False,
-                 dpi: int = 120) -> Path:
+                 dpi: int = 300) -> Path:
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import (
         BackgroundPolicy,
@@ -97,8 +100,8 @@ def _render_crop(doc, box, target: Path, width_mm: float = 300.0,
                 margins=Margins(0, 0, 0, 0))
     png = backend.get_pixmap_bytes(
         page,
-        settings=Settings(fit_page=True, max_stroke_width=0.7,
-                          min_stroke_width=0.15),
+        settings=Settings(fit_page=True, max_stroke_width=1.1,
+                          min_stroke_width=0.35),
         dpi=dpi)
     from PIL import Image
 
@@ -106,7 +109,7 @@ def _render_crop(doc, box, target: Path, width_mm: float = 300.0,
     if as_png:
         image.save(target, "PNG")
     else:
-        image.save(target, "JPEG", quality=85, optimize=True)
+        image.save(target, "JPEG", quality=92, optimize=True)
     return target
 
 
@@ -150,10 +153,10 @@ def render_comparison_pdf(index_path: Path, out_dxf: Path,
                 reference_docs[sheet] = ref_doc
             top = _render_crop(
                 ref_doc, ref_box, work / f"ref_{index}.jpg",
-                hide_layers=("G-ANNO-NPLT", "Defpoints"))
+                hide_layers=HIDE_PLOT_LAYERS, plot_style=True)
             bottom = _render_crop(
                 delivery, del_box, work / f"del_{index}.jpg",
-                hide_layers=("G-ANNO-NPLT", "Defpoints"))
+                hide_layers=HIDE_PLOT_LAYERS, plot_style=True)
             page = pdf.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
             page.insert_text(
                 (36, 24),
@@ -274,8 +277,7 @@ def render_sheets_pdf(index_path: Path, out_dxf: Path,
                 target = work / f"sheet_{index}.jpg"
                 _render_crop(
                     delivery, box, target, width_mm=300.0,
-                    hide_layers=("G-ANNO-TTLB", "G-ANNO-NPLT",
-                                 "Defpoints"),
+                    hide_layers=("G-ANNO-TTLB",) + HIDE_PLOT_LAYERS,
                     plot_style=True)
                 image = fitz.Pixmap(str(target))
                 aspect = image.width / max(image.height, 1)
@@ -343,7 +345,8 @@ def _validation_box(section: dict) -> tuple[float, float, float, float] | None:
 def render_validation_images(index_path: Path, out_dxf: Path,
                              reference_dir: Path, out_dir: Path,
                              width_mm: float = 300.0,
-                             dpi: int = 150) -> dict:
+                             dpi: int = 150,
+                             numbers: list[int] | None = None) -> dict:
     """Write one reference and one Civil PNG per section, same scale."""
     import ezdxf
 
@@ -361,6 +364,8 @@ def render_validation_images(index_path: Path, out_dxf: Path,
         if box is None:
             continue
         number = int(section.get("number") or index + 1)
+        if numbers is not None and number not in numbers:
+            continue
         label = str(section.get("label") or f"{number}-{number}")
         tag = label.replace("-", "_")
         sheet = str(section.get("sheet") or "")

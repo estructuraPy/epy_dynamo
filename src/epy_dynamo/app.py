@@ -377,6 +377,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--verify", metavar="CONFIG")
     parser.add_argument("--appearance", metavar="CONFIG")
     parser.add_argument("--no-render", action="store_true")
+    parser.add_argument("--topografia", dest="topografia", action="store_true",
+                        default=None)
+    parser.add_argument("--sin-topografia", dest="topografia",
+                        action="store_false")
     parser.add_argument("--stage", default="all")
     args = parser.parse_args(argv)
     if args.version:
@@ -396,7 +400,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.appearance:
         from epy_dynamo._autonomy.appearance_job import apply_appearance
 
-        report = apply_appearance(args.appearance, render=not args.no_render)
+        report = apply_appearance(args.appearance, render=not args.no_render,
+                                  topografia=args.topografia)
         print("appearance: " + ("OK" if report.get("ok") else "ERROR"))
         for key in ("error", "geometry_before", "geometry_after",
                     "geometry_absolute_changed", "index_shape", "dxf_shape",
