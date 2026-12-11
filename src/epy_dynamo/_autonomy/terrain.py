@@ -1109,7 +1109,7 @@ def _write_annotation(msp, record: dict, y0: float) -> bool:
         position = record.get("position") or []
         if len(position) < 2:
             return False
-        height = float(record.get("height") or 0.1) * 1.6
+        height = float(record.get("height") or 0.1)
         rotation = float(record.get("rotation") or 0.0)
         text = str(record.get("text") or "")
         if kind == "text":
@@ -1748,9 +1748,24 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
             return values
 
         # El ensamblaje nativo de la cota superior es la linea de
-        # referencia (las esquinas reales); los rellenos van aparte como
-        # materiales del corredor.
-        elevations = envelope(geometry)
+        # referencia (las esquinas reales); los rellenos completan los
+        # bordes que no son linea (p. ej. acera exterior).
+        segments = [tuple(float(v) for v in row) for row in geometry]
+        for fill in section.get("fills") or []:
+            for loop in fill.get("loops") or []:
+                for a, b in zip(loop, loop[1:]):
+                    segments.append((float(a[0]), float(a[1]),
+                                     float(b[0]), float(b[1])))
+        elevations = envelope(segments)
+        finite = np.isfinite(elevations)
+        if finite.any():
+            limit = float(np.nanmax(elevations)) - 0.8
+            finite = finite & (elevations >= limit)
+            if finite.any():
+                first = int(np.flatnonzero(finite)[0])
+                last = int(np.flatnonzero(finite)[-1]) + 1
+                offsets = offsets[first:last]
+                elevations = elevations[first:last]
         offsets, elevations = _clean_top_line(offsets, elevations)
         vertex_xs = sorted({round(float(value), 3) for row in geometry
                             for value in (row[0], row[2])})

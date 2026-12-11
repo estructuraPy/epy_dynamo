@@ -748,9 +748,35 @@ def apply_review_details(index_path: Path, reference_dir: Path,
         if color == 10:
             msp.delete_entity(entity)
             removed += 1
-    if removed:
+    bold = 0
+    try:
+        if "EPYBOLD" not in doc.styles:
+            doc.styles.new("EPYBOLD", dxfattribs={"font": "arialbd.ttf"})
+        for entity in msp.query("TEXT MTEXT"):
+            try:
+                if str(entity.dxf.get("layer")) != "G-ANNO-TEXT":
+                    continue
+                entity.dxf.style = "EPYBOLD"
+                bold += 1
+            except Exception:
+                continue
+    except Exception:
+        pass
+    notes = 0
+    note_texts = {"VER C-501 PARA", "LA ESTRUCTURA", "PERMEABLE"}
+    for entity in list(msp.query("TEXT MTEXT")):
+        try:
+            text = str(entity.dxf.text if entity.dxftype() == "TEXT"
+                       else entity.text).strip().upper()
+        except Exception:
+            continue
+        if text in note_texts:
+            msp.delete_entity(entity)
+            notes += 1
+    if removed or bold or notes:
         doc.saveas(str(dxf_path))
     return {"sections": len(attached), "red_removed": removed,
+            "bold_texts": bold, "notes_removed": notes,
             "details": attached}
 
 
