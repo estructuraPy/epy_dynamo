@@ -63,7 +63,8 @@ def _update_state(root: Path, files: list[Path]) -> None:
                     encoding="utf-8")
 
 
-def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
+def apply_appearance(config_path: str | Path, render: bool = True,
+                     force: bool = False) -> dict:
     """Regenerate the delivery DXF/index with the Revit sheet appearance."""
     config = open_config(config_path)
     root = _root(config)
@@ -106,7 +107,7 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
         index_shape = None
         if old_index is not None:
             index_shape = appearance.index_shape_match(old_index, payload)
-            if not index_shape["matched"]:
+            if not force and not index_shape["matched"]:
                 return {"ok": False,
                         "error": "el índice cambió la forma; no se reemplaza",
                         "index_shape": index_shape,
@@ -123,7 +124,7 @@ def apply_appearance(config_path: str | Path, render: bool = True) -> dict:
         dxf_shape = None
         if out_dxf.exists():
             dxf_shape = appearance.geometry_shape_match(out_dxf, new_dxf)
-            if not dxf_shape["matched"]:
+            if not force and not dxf_shape["matched"]:
                 return {"ok": False,
                         "error": "el DXF cambió la forma; no se reemplaza",
                         "dxf_shape": dxf_shape,
