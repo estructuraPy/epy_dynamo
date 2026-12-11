@@ -700,6 +700,60 @@ def attach_reference_blocks(dxf_path: Path, section_number: int,
     return {"section": section_number, **added}
 
 
+def apply_review_details(index_path: Path, reference_dir: Path,
+                         dxf_path: Path) -> dict:
+    """Apply the reviewed section details to a freshly written delivery DXF.
+
+    Two corrections are part of the reviewed state and must survive every
+    regeneration: the reference C-ROAD blocks (losa podotactil band/slab)
+    and the removal of the red SOLID hatch that came as an error from the
+    Revit model.
+    """
+    import json
+
+    import ezdxf
+
+    payload = json.loads(Path(index_path).read_text(encoding="utf-8-sig"))
+    sections = payload.get("sections") or []
+    references: dict[str, Path | None] = {}
+    attached: list[dict] = []
+    for section in sections:
+        try:
+            number = int(section.get("number") or 0)
+            sheet = str(section.get("sheet") or "")
+        except Exception:
+            continue
+        if number <= 0 or not sheet:
+            continue
+        if sheet not in references:
+            references[sheet] = next(
+                Path(reference_dir).rglob(sheet + ".dxf"), None)
+        reference = references[sheet]
+        if reference is None:
+            continue
+        try:
+            attached.append(attach_reference_blocks(
+                Path(dxf_path), number, reference, Path(index_path)))
+        except Exception as exc:
+            attached.append({"section": number,
+                             "error": f"{type(exc).__name__}: {exc}"})
+    doc = ezdxf.readfile(str(dxf_path))
+    msp = doc.modelspace()
+    removed = 0
+    for entity in list(msp.query("HATCH")):
+        try:
+            color = int(entity.dxf.get("color", 256))
+        except Exception:
+            continue
+        if color == 10:
+            msp.delete_entity(entity)
+            removed += 1
+    if removed:
+        doc.saveas(str(dxf_path))
+    return {"sections": len(attached), "red_removed": removed,
+            "details": attached}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dxf", required=True)

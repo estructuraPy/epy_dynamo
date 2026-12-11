@@ -9,7 +9,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from epy_dynamo._autonomy import appearance, terrain
+from epy_dynamo._autonomy import appearance, section_edit, terrain
 from epy_dynamo._core._config import open_config
 
 STAGE = "secciones"
@@ -133,11 +133,14 @@ def apply_appearance(config_path: str | Path, render: bool = True,
             shutil.copy2(out_dxf, backup / out_dxf.name)
         new_index = backup / index_path.name
         new_dxf = backup / out_dxf.name
+        review = None
         try:
             terrain.index_sections(reference_dir, new_index)
             surface = terrain.apply_surface(new_index) if topografia else None
             payload = json.loads(new_index.read_text(encoding="utf-8-sig"))
             written = terrain.write_real_sections(new_index, None, new_dxf)
+            review = section_edit.apply_review_details(
+                new_index, reference_dir, new_dxf)
         except Exception as exc:  # noqa: BLE001 - reported to the caller
             return {"ok": False,
                     "error": f"{type(exc).__name__}: {exc}"}
@@ -228,6 +231,7 @@ def apply_appearance(config_path: str | Path, render: bool = True,
         "dxf_shape": dxf_shape,
         "datum_shifts": datum_shifts,
         "written": written,
+        "review": review,
         "summary": summary,
         "comparison_pdf": str(pdf_path) if pdf_path is not None else None,
         "sheets_pdf": str(sheets_path) if sheets_path is not None else None,

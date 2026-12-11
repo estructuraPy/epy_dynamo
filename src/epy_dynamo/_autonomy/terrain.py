@@ -1034,6 +1034,17 @@ def write_real_sections(index_path: Path, stations_path: Path | None,
                     (float(row[2]), float(row[3]) + y0),
                     dxfattribs={"layer": "TERRENO", "color": 3,
                                 "lineweight": 35})
+        if "A-DETL-GRID" not in doc.layers:
+            try:
+                doc.layers.add("A-DETL-GRID", color=8)
+            except Exception:
+                pass
+        for row in section.get("grid") or []:
+            msp.add_line(
+                (float(row[0]), float(row[1]) + y0),
+                (float(row[2]), float(row[3]) + y0),
+                dxfattribs={"layer": "A-DETL-GRID", "color": 256,
+                            "lineweight": 13})
         styles = section.get("geometry_styles") or []
         for position, row in enumerate(geometry):
             layer = styles[position] if position < len(styles) else \
@@ -1273,6 +1284,9 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
             lines = []
             line_layers = []
             terrain_lines = []
+            grid_lines = []
+            wide = 0.6 * (xmax - xmin)
+            tall = 0.5 * (ymax - ymin)
             for entity in msp:
                 if entity.dxftype() != "LINE":
                     continue
@@ -1291,9 +1305,19 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                     continue
                 if max(y1, y2) < ymin or min(y1, y2) > ymax:
                     continue
-                if abs(y2 - y1) < 0.5 and abs(x2 - x1) > 10000.0:
+                if abs(y2 - y1) < 0.5 and abs(x2 - x1) > wide:
+                    if (not is_terrain
+                            and not (min(y1, y2) - ymin < 20.0
+                                     or ymax - max(y1, y2) < 20.0)):
+                        grid_lines.append([round(x1, 3), round(y1, 3),
+                                           round(x2, 3), round(y2, 3)])
                     continue
-                if abs(x2 - x1) < 1.0 and abs(y2 - y1) > 1500.0:
+                if abs(x2 - x1) < 1.0 and abs(y2 - y1) > tall:
+                    if (not is_terrain
+                            and not (min(x1, x2) - xmin < 20.0
+                                     or xmax - max(x1, x2) < 20.0)):
+                        grid_lines.append([round(x1, 3), round(y1, 3),
+                                           round(x2, 3), round(y2, 3)])
                     continue
                 row = [round(x1, 3), round(y1, 3),
                        round(x2, 3), round(y2, 3)]
@@ -1502,6 +1526,11 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                          round((row[2] - xc) / 1000.0, 4),
                          round((row[3] - zmax) / 1000.0, 4)]
                         for row in all_segments]
+            grid = [[round((row[0] - xc) / 1000.0, 4),
+                     round((row[1] - zmax) / 1000.0, 4),
+                     round((row[2] - xc) / 1000.0, 4),
+                     round((row[3] - zmax) / 1000.0, 4)]
+                    for row in grid_lines]
             patterns = sorted({h["pattern"] for h in hatches if h["pattern"]})
             fills = []
             for hatch in hatches:
@@ -1584,6 +1613,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                 "hatches": len(hatches),
                 "patterns": patterns,
                 "geometry": geometry,
+                "grid": grid,
                 "terrain": {"lines": [], "fills": []},
                 "geometry_styles": geometry_styles,
                 "fills": fills,
