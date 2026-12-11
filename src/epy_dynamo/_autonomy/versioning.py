@@ -1,9 +1,9 @@
-"""Versionado de las revisiones del proyecto con ``epy_kepygit`` y empaquetado ``.zepy``.
+﻿"""Versionado de las revisiones del proyecto con ``epy_kepygit`` y empaquetado ``.zepy``.
 
-Cada etapa entregada y cada integración de una edición del usuario se guarda
+Cada etapa entregada y cada integraciÃ³n de una ediciÃ³n del usuario se guarda
 como una version mas del documento ``etapas/<etapa>.json`` en el
 ``proyecto.kepy`` (historial trazable con diff). El empaquetado final produce un
-``.zepy`` (ZIP con ``zepy.json``) que incluye el ``proyecto.kepy`` y **siempre**
+``.zepy`` (ZIP) que incluye el ``proyecto.kepy`` y **siempre**
 los archivos de referencia que originaron el proyecto.
 """
 
@@ -17,10 +17,9 @@ from pathlib import Path
 
 from epy_kepygit import KepyGit
 
-__all__ = ["FORMAT_VERSION", "MANIFEST", "ProjectVersions"]
+__all__ = ["FORMAT_VERSION", "ProjectVersions"]
 
 FORMAT_VERSION = 1
-MANIFEST = "zepy.json"
 
 
 def _sha256(path: Path) -> str:
@@ -78,18 +77,10 @@ class ProjectVersions:
         destination.parent.mkdir(parents=True, exist_ok=True)
         reference_files = [Path(item) for item in references
                            if Path(item).exists()]
-        payload = [self.kepy] + reference_files
-        manifest = {
-            "format": "zepy",
-            "format_version": FORMAT_VERSION,
-            "project": self.root.name,
-            "created_at": _now(),
-            "files": {path.name: _sha256(path) for path in payload},
-        }
         with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as bundle:
-            bundle.writestr(MANIFEST,
-                            json.dumps(manifest, indent=1, ensure_ascii=False))
             bundle.write(self.kepy, "proyecto.kepy")
             for path in reference_files:
                 bundle.write(path, f"referencias/{path.name}")
         return destination
+
+
