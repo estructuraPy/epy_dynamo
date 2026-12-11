@@ -78,6 +78,18 @@ def _render_crop(doc, box, target: Path, width_mm: float = 300.0,
     from ezdxf.addons.drawing.pymupdf import PyMuPdfBackend
 
     _preview_colors(doc, plot_style=plot_style)
+    try:
+        import os as _os
+        _bold = "arialbd.ttf"
+        if _os.path.isfile(_os.path.join(
+                _os.environ.get("WINDIR", "C:\\Windows"), "Fonts", _bold)):
+            for _style in doc.styles:
+                try:
+                    _style.dxf.font = _bold
+                except Exception:
+                    pass
+    except Exception:
+        pass
     msp = doc.modelspace()
     frame = msp.add_lwpolyline(
         [(box[0], box[2]), (box[1], box[2]),
