@@ -191,6 +191,7 @@ class StagesConfig:
     revit: bool = True
     tin: bool = True
     sections: bool = True
+    topografia: bool = False
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> StagesConfig:
@@ -200,6 +201,7 @@ class StagesConfig:
             revit=bool(data.get("revit", True)),
             tin=bool(data.get("tin", True)),
             sections=bool(data.get("sections", True)),
+            topografia=bool(data.get("topografia", False)),
         )
 
 
@@ -415,6 +417,7 @@ class PipelineConfig:
                 "revit": self.stages.revit,
                 "tin": self.stages.tin,
                 "sections": self.stages.sections,
+                "topografia": self.stages.topografia,
             },
             "calibration": {
                 "shape_tol": self.calibration.shape_tol,

@@ -37,6 +37,42 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+MATERIAL_LAYERS = {"A-DETL-GENF", "A-DETL-THIN", "C-ROAD"}
+
+
+def _add_subgrade(dxf_path: Path) -> int:
+    """Add the subgrade band under each section (M4)."""
+    import ezdxf
+    from ezdxf.bbox import extents
+
+    doc = ezdxf.readfile(str(dxf_path))
+    modelspace = doc.modelspace()
+    buckets: dict[int, list] = {}
+    for hatch in modelspace.query("HATCH"):
+        if hatch.dxf.layer not in MATERIAL_LAYERS:
+            continue
+        box = extents([hatch])
+        if not box.has_data:
+            continue
+        section = int(round(-float(box.center.y) / 30.0))
+        buckets.setdefault(section, []).append(box)
+    for boxes in buckets.values():
+        xmin = min(float(b.extmin.x) for b in boxes)
+        xmax = max(float(b.extmax.x) for b in boxes)
+        ymin = min(float(b.extmin.y) for b in boxes)
+        points = [(xmin, ymin - 0.5), (xmax, ymin - 0.5),
+                  (xmax, ymin), (xmin, ymin)]
+        hatch = modelspace.add_hatch(
+            color=8, dxfattribs={"layer": "C-TOPO-PATT", "lineweight": 100})
+        hatch.set_solid_fill(color=8)
+        hatch.paths.add_polyline_path(points, is_closed=True)
+        modelspace.add_line(
+            (xmin, ymin - 0.5), (xmax, ymin - 0.5),
+            dxfattribs={"layer": "C-TOPO-HDLN", "lineweight": 18})
+    doc.saveas(str(dxf_path))
+    return len(buckets)
+
+
 def _root(config) -> Path:
     root = Path(str(config.project.root or ""))
     if not root.is_absolute():
@@ -64,9 +100,12 @@ def _update_state(root: Path, files: list[Path]) -> None:
 
 
 def apply_appearance(config_path: str | Path, render: bool = True,
-                     force: bool = False) -> dict:
+                     force: bool = False,
+                     topografia: bool | None = None) -> dict:
     """Regenerate the delivery DXF/index with the Revit sheet appearance."""
     config = open_config(config_path)
+    if topografia is None:
+        topografia = bool(getattr(config.stages, "topografia", False))
     root = _root(config)
     model = root / "30_ModeloFisico"
     work = model / ".work"
@@ -96,6 +135,7 @@ def apply_appearance(config_path: str | Path, render: bool = True,
         new_dxf = backup / out_dxf.name
         try:
             terrain.index_sections(reference_dir, new_index)
+            surface = terrain.apply_surface(new_index) if topografia else None
             payload = json.loads(new_index.read_text(encoding="utf-8-sig"))
             written = terrain.write_real_sections(new_index, None, new_dxf)
         except Exception as exc:  # noqa: BLE001 - reported to the caller
@@ -163,11 +203,18 @@ def apply_appearance(config_path: str | Path, render: bool = True,
         except Exception as exc:  # noqa: BLE001 - rendering is evidence only
             warnings.append(
                 f"no se pudieron renderizar los PDF de apariencia: {exc}")
+    if topografia and out_dxf.is_file():
+        try:
+            _add_subgrade(out_dxf)
+        except Exception as exc:  # noqa: BLE001 - evidence only
+            warnings.append(f"no se pudo anadir la subrasante: {exc}")
     files = [root / item for item in DELIVERABLES]
     _update_state(root, files)
     report = {
         "stage": STAGE,
         "generated_at": _now(),
+        "topografia": topografia,
+        "surface": surface,
         "index": str(index_path),
         "dxf": str(out_dxf),
         "geometry_before": before,
