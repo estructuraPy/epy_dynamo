@@ -1930,7 +1930,7 @@ def top_line_diagnostic(corridor_path: Path, index_path: Path,
         hi = min(c_hi, r_hi)
         if hi - lo < 5:
             continue
-        grid = np.arange(lo, hi, 0.02)
+        grid = np.arange(r_lo, r_hi, 0.02)
         zc = _top_on_grid(segments_c, grid)
         zr = _top_on_grid(segments_r, grid)
         _, zc = _clean_top_line(grid, zc)
