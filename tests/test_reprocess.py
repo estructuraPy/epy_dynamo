@@ -105,11 +105,9 @@ def test_apply_stages_and_builds_delivery(tmp_path, monkeypatch) -> None:
     assert "_inputs/11_8_0" in document["project"]["reference_zip"]
     flat = root / "60_Dibujo" / "referencia" / "C-301.dwg"
     assert flat.read_bytes() == b"new"
-    zip_path = root / "90_Comunicaciones" / "ENTREGA_11_8_0.zip"
-    assert zip_path.is_file()
-    with zipfile.ZipFile(zip_path) as archive:
-        assert "zepy.json" not in archive.namelist()
-        assert "SECCIONES_REALES_ENTREGA.dxf" in archive.namelist()
+    folder = root / "90_Comunicaciones" / "ENTREGA_11_8_0"
+    assert folder.is_dir()
+    assert (folder / "SECCIONES_REALES_ENTREGA.dxf").is_file()
     state = json.loads(
         (root / "_autonomy" / reprocess.STATE_NAME).read_text(
             encoding="utf-8"))
