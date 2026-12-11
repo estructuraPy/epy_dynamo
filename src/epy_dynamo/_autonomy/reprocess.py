@@ -522,7 +522,8 @@ def _run_stages(
     }, ensure_ascii=False, indent=1), encoding="utf-8")
     from epy_dynamo._autonomy import appearance_job
 
-    result = appearance_job.apply_appearance(config_path, render=render)
+    result = appearance_job.apply_appearance(
+        config_path, render=render, force=True)
     warnings: list[str] = []
     if not result.get("ok"):
         warnings.append(str(result.get("error")))
