@@ -1,10 +1,10 @@
-﻿"""Versionado de las revisiones del proyecto con ``epy_kepygit`` y empaquetado ``.zepy``.
+﻿"""Versionado de las revisiones del proyecto y paquete ``.zepy``.
 
 Cada etapa entregada y cada integraciÃ³n de una ediciÃ³n del usuario se guarda
 como una version mas del documento ``etapas/<etapa>.json`` en el
-``proyecto.kepy`` (historial trazable con diff). El empaquetado final produce un
-``.zepy`` (ZIP) que incluye el ``proyecto.kepy`` y **siempre**
-los archivos de referencia que originaron el proyecto.
+``proyecto.kepy`` (historial trazable con diff). El empaquetado final
+produce un ``.zepy`` (ZIP) que incluye el ``proyecto.kepy`` y
+**siempre** los archivos de referencia que originaron el proyecto.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def _now() -> str:
 
 
 class ProjectVersions:
-    """Historial de revisiones del proyecto sobre su propio ``proyecto.kepy``."""
+    """Historial de revisiones del ``proyecto.kepy`` del proyecto."""
 
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)
@@ -44,7 +44,7 @@ class ProjectVersions:
         self.git = KepyGit(self.kepy)
 
     def snapshot(self, stage: str, files: list[str]) -> dict:
-        """Registra una version de la etapa: manifiesto de hashes de sus archivos."""
+        """Registra una version: manifiesto de hashes de sus archivos."""
         record = {
             "stage": stage,
             "created_at": _now(),
@@ -72,7 +72,7 @@ class ProjectVersions:
         return self.git.diff(f"etapas/{stage}.json", before, after)
 
     def pack_zepy(self, target: str | Path, references: list[str]) -> Path:
-        """Empaqueta ``proyecto.kepy`` + referencias de origen en un ``.zepy``."""
+        """Empaqueta el kepy + referencias de origen en un ``.zepy``."""
         destination = Path(target)
         destination.parent.mkdir(parents=True, exist_ok=True)
         reference_files = [Path(item) for item in references
