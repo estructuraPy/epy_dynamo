@@ -356,7 +356,9 @@ def _input_stage(
 
 def _civil_corridor_base(root: Path) -> Path:
     for candidate in (
+        root / CORRIDOR_DIR / "TOPOGRAFIA_PE1.dwg",
         root / CORRIDOR_DIR / "Civil_Corredor_Topo.dwg",
+        root / CORRIDOR_DIR / "Civil_Corredor.dwg",
         root / WORK / "Civil_Corredor_Topo.dwg",
         root / "stages" / "03_tin" / "out" / "Civil3D_TIN.dwg",
     ):
