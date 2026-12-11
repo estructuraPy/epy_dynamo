@@ -80,7 +80,7 @@ def test_apply_stages_and_builds_delivery(tmp_path, monkeypatch) -> None:
     def fake_convert(config, dwg, dxf):
         dxf.write_text("dxf", encoding="utf-8")
 
-    def fake_stages(config_path, project_root, version, *, render):
+    def fake_stages(config_path, project_root, version, *, render, **kwargs):
         model = project_root / "30_ModeloFisico"
         work = model / ".work"
         (model / "comparacion").mkdir(parents=True, exist_ok=True)
@@ -122,4 +122,6 @@ def test_lock_blocks_a_second_run(tmp_path) -> None:
     lock.write_text("{}", encoding="utf-8")
     with pytest.raises(reprocess.ReprocessError):
         reprocess.apply_model_change(config, make_package(tmp_path))
+
+
 
