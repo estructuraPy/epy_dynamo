@@ -38,10 +38,15 @@ def _preview_colors(doc, plot_style: bool = False) -> None:
             layer.dxf.color = PLOT_COLORS[name]
         elif int(layer.dxf.get("color", 7)) == 7:
             layer.dxf.color = 250
+    ann_layers = ("G-ANNO-TEXT", "G-ANNO-DIMS", "A-FLOR-LEVL",
+                  "G-ANNO-TTLB")
     for entity in doc.modelspace():
         try:
-            if int(entity.dxf.get("color", 256)) == 7:
+            c = int(entity.dxf.get("color", 256))
+            if c == 7:
                 entity.dxf.color = 250
+            elif plot_style and str(entity.dxf.layer) in ann_layers:
+                entity.dxf.color = 256
         except Exception:
             continue
 
