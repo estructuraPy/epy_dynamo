@@ -955,7 +955,7 @@ def write_real_sections(index_path: Path, stations_path: Path | None,
     annotation_count = 0
     pattern_failures = 0
     for index, section in enumerate(sections):
-        geometry = section.get("geometry") or []
+        geometry = section.get("line_geometry") or section.get("geometry") or []
         if len(geometry) < 5:
             continue
         y0 = -index * 30.0
@@ -1526,6 +1526,11 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                          round((row[2] - xc) / 1000.0, 4),
                          round((row[3] - zmax) / 1000.0, 4)]
                         for row in all_segments]
+            line_geometry = [[round((row[0] - xc) / 1000.0, 4),
+                              round((row[1] - zmax) / 1000.0, 4),
+                              round((row[2] - xc) / 1000.0, 4),
+                              round((row[3] - zmax) / 1000.0, 4)]
+                             for row in lines]
             grid = [[round((row[0] - xc) / 1000.0, 4),
                      round((row[1] - zmax) / 1000.0, 4),
                      round((row[2] - xc) / 1000.0, 4),
@@ -1613,6 +1618,7 @@ def index_sections(reference_dir: Path, out_path: Path) -> dict:
                 "hatches": len(hatches),
                 "patterns": patterns,
                 "geometry": geometry,
+                "line_geometry": line_geometry,
                 "grid": grid,
                 "terrain": {"lines": [], "fills": []},
                 "geometry_styles": geometry_styles,
@@ -1751,11 +1757,6 @@ def translate_model(axis_path: Path, index_path: Path, mesh_path: Path,
         # referencia (las esquinas reales); los rellenos completan los
         # bordes que no son linea (p. ej. acera exterior).
         segments = [tuple(float(v) for v in row) for row in geometry]
-        for fill in section.get("fills") or []:
-            for loop in fill.get("loops") or []:
-                for a, b in zip(loop, loop[1:]):
-                    segments.append((float(a[0]), float(a[1]),
-                                     float(b[0]), float(b[1])))
         elevations = envelope(segments)
         finite = np.isfinite(elevations)
         if finite.any():
