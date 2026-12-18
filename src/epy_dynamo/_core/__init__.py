@@ -1,4 +1,4 @@
-"""Pipeline model, runner and geometry helpers."""
+"""Pipeline model and runner."""
 
 from epy_dynamo._core._config import (
     CivilConfig,
@@ -10,11 +10,9 @@ from epy_dynamo._core._config import (
     default_pipeline,
     open_config,
 )
-from epy_dynamo._core._medial_axis import AxisResult, derive_axis
 from epy_dynamo._core._pipeline import Check, PipelineRunner, VerifyResult
 
 __all__ = [
-    "AxisResult",
     "Check",
     "CivilConfig",
     "PipelineConfig",
@@ -25,6 +23,5 @@ __all__ = [
     "ValidationReport",
     "VerifyResult",
     "default_pipeline",
-    "derive_axis",
     "open_config",
 ]

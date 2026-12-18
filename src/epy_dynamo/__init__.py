@@ -1,13 +1,17 @@
-"""epy_dynamo - Revit 2026 to Civil 3D 2027 automation for the ePy suite.
+"""epy_dynamo - Autodesk I/O bridge for the ePy suite.
+
+Revit export and Civil 3D transport.
 
 The application is a control panel over one pipeline workspace: a
 ``pipeline.epyson`` document names the Revit model, the export setup, the
 views, the Civil 3D surfaces and the sampling that produces sections.
 
-The geometry helpers and the configuration model are importable without
-Qt, so tests and the Dynamo Python nodes can share them::
+The configuration model is importable without Qt, so tests and the Dynamo
+Python nodes can share it. Road geometry (alignments, sections, footprint
+axes) lives in ``epy_highways``; this package only moves data between
+Autodesk tools and the suite::
 
-    from epy_dynamo import PipelineConfig, derive_axis
+    from epy_dynamo import PipelineConfig
 
 The GUI entry point is ``epy_dynamo.app:main``.
 """
@@ -25,20 +29,17 @@ from epy_dynamo._core._config import (
     default_pipeline,
     open_config,
 )
-from epy_dynamo._core._medial_axis import AxisResult, derive_axis
 
 __version__ = "0.1.0"
 __author__ = "Ing. Angel Navarro-Mora M.Sc."
 
 __all__ = [
-    "AxisResult",
     "CivilConfig",
     "PipelineConfig",
     "ProjectConfig",
     "RevitConfig",
     "RevitView",
     "default_pipeline",
-    "derive_axis",
     "open_config",
     "__version__",
 ]

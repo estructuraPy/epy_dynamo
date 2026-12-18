@@ -7,6 +7,5 @@
   "references": {"entries": []},
   "language": "es",
   "stage_order": ["revit", "tin", "sections"],
-  "axis_methods": ["medial_axis", "slices", "pca", "manual"],
   "open_output_after_run": false
 }

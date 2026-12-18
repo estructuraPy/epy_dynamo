@@ -70,8 +70,7 @@ MANIFEST = StudioManifest(
     app_id="epy_dynamo",
     display="ePy Dynamo",
     description=(
-        "Revit 2026 to Civil 3D 2027 - DWG views, TIN surfaces, axis "
-        "and sections"
+        "Autodesk I/O bridge - Revit export and Civil 3D transport"
     ),
     component="dynamo",
     register="none",

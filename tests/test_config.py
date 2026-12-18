@@ -15,10 +15,9 @@ from epy_dynamo._core._config import (
 )
 
 
-def test_default_pipeline_names_the_model():
+def test_default_pipeline_is_a_neutral_template():
     config = default_pipeline()
-    assert config.project.name == "paseo_de_los_estudiantes"
-    assert config.project.model.endswith(".rvt")
+    assert config.project.name == "pipeline"
     assert config.workspace_root.name == "pipeline"
     assert config.revit.views
 
@@ -68,16 +67,6 @@ def test_validation_warns_about_missing_hosts(tmp_path):
     report = config.validate()
     assert report.ok
     assert any("Revit" in warning for warning in report.warnings)
-
-
-def test_validation_rejects_manual_axis_without_points(tmp_path):
-    config = default_pipeline()
-    config.project.source = str(tmp_path)
-    config.project.model = "modelo.rvt"
-    (tmp_path / "modelo.rvt").write_text("x", encoding="utf-8")
-    config.axis.method = "manual"
-    report = config.validate()
-    assert not report.ok
 
 
 def test_validation_rejects_bad_sampling(tmp_path):

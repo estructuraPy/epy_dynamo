@@ -60,7 +60,6 @@ PROBE_DLL = (
     / "Release"
     / "EpyGeometryProbe.dll"
 )
-AXIS_SCRIPT = Path("stages") / "02_eje" / "scripts" / "derive_axis.py"
 
 
 class PipelineError(RuntimeError):
@@ -187,12 +186,6 @@ class PipelineRunner:
                 "Sonda de geometría",
                 (self.root / PROBE_DLL).is_file(),
                 str(self.root / PROBE_DLL),
-            ),
-            Check(
-                "axis_script",
-                "derive_axis.py",
-                (self.root / AXIS_SCRIPT).is_file(),
-                str(self.root / AXIS_SCRIPT),
             ),
         ]
         return checks

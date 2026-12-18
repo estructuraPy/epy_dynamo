@@ -35,7 +35,7 @@ APP_NAME = "epy_dynamo"
 _STEPS = (
     ("Open a pipeline", "Choose the workspace and the model."),
     ("Export", "Run Dynamo to export the DWG views."),
-    ("Build", "Create the TIN and the axis."),
+    ("Build", "Create the TIN."),
     ("Sample", "Generate the sections."),
     ("Review", "Verify the outputs and the log."),
 )
@@ -106,25 +106,6 @@ class DynamoWindow(QMainWindow):
         self.verify_action = self._action("Verify")
         self.verify_action.triggered.connect(self._verify)
         self.toolbar.addAction(self.verify_action)
-        self.autonomy_action = self._action("Autonomous")
-        self.autonomy_action.triggered.connect(self._open_autonomy)
-        self.toolbar.addAction(self.autonomy_action)
-
-    def _open_autonomy(self) -> None:
-        """Open the autonomous calibration panel for the current project.
-
-        The ``.epyson`` is an internal document: it is taken from the active
-        tab, never picked from a file dialog.
-        """
-        from epy_dynamo._ui.autonomy import AutonomyDock
-
-        tab = self.tabs.currentWidget()
-        config = getattr(tab, "config", None)
-        if config is None:
-            return
-        dock = AutonomyDock(config.config_path, self)
-        self.addDockWidget(Qt.RightDockWidgetArea, dock)
-        dock.show()
 
     def _build_guide(self) -> None:
         self.guide = WorkflowGuide(
@@ -375,12 +356,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--unregister", action="store_true")
     parser.add_argument("--run", metavar="CONFIG")
     parser.add_argument("--verify", metavar="CONFIG")
-    parser.add_argument("--appearance", metavar="CONFIG")
-    parser.add_argument("--no-render", action="store_true")
-    parser.add_argument("--topografia", dest="topografia", action="store_true",
-                        default=None)
-    parser.add_argument("--sin-topografia", dest="topografia",
-                        action="store_false")
     parser.add_argument("--stage", default="all")
     args = parser.parse_args(argv)
     if args.version:
@@ -397,19 +372,6 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         print(launch_hint())
         return 0
-    if args.appearance:
-        from epy_dynamo._autonomy.appearance_job import apply_appearance
-
-        report = apply_appearance(args.appearance, render=not args.no_render,
-                                  topografia=args.topografia)
-        print("appearance: " + ("OK" if report.get("ok") else "ERROR"))
-        for key in ("error", "geometry_before", "geometry_after",
-                    "geometry_absolute_changed", "index_shape", "dxf_shape",
-                    "datum_shifts", "written", "comparison_pdf",
-                    "sheets_pdf", "kepy", "warnings"):
-            if key in report:
-                print(f"  {key}: {report[key]}")
-        return 0 if report.get("ok") else 1
     if args.run:
         config = open_config(args.run)
         runner = PipelineRunner(config)

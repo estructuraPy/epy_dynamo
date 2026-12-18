@@ -22,7 +22,6 @@ def workspace(tmp_path):
         "stages/00_shared/tools/GeometryProbe/bin/Release",
         "stages/01_revit/graphs/01_revit_export",
         "stages/01_revit/runners/revit/bin",
-        "stages/02_eje/scripts",
         "stages/03_tin/graphs/02_civil3d_tin",
         "stages/03_tin/runners/civil3d/bin",
         "stages/00_runs/out",
@@ -41,9 +40,6 @@ def workspace(tmp_path):
      "RevitExportRunner.dll").write_text("", encoding="utf-8")
     (root / "stages/00_shared/tools/GeometryProbe/bin/Release/"
      "EpyGeometryProbe.dll").write_text("", encoding="utf-8")
-    (root / "stages/02_eje/scripts/derive_axis.py").write_text(
-        "# axis\n", encoding="utf-8"
-    )
     (root / "stages/03_tin/runners/civil3d/bin/"
      "Civil3DTinRunner.dll").write_text("", encoding="utf-8")
     model = tmp_path / "modelo.rvt"

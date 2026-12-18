@@ -3,7 +3,8 @@
 The document is the single source of truth shared by the GUI, the
 PowerShell orchestrator and the Dynamo nodes: it names the Revit model,
 the export setup, the views (and the categories that isolate them), the
-Civil 3D surfaces, the axis heuristic and the sampling parameters.
+Civil 3D transport (surfaces and sampling parameters). Road geometry
+lives in ``epy_highways``.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ from typing import Any
 from epy_dynamo._config._loader import settings, template
 
 CONFIG_ID = "pipeline"
-SUPPORTED_METHODS = ("medial_axis", "slices", "pca", "manual", "explicit")
 
 
 class ConfigError(ValueError):
@@ -50,8 +50,6 @@ class ProjectConfig:
     root: str = ""
     source: str = ""
     model: str = ""
-    reference_zip: str = ""
-    reference_pdf: str = ""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> ProjectConfig:
@@ -62,8 +60,6 @@ class ProjectConfig:
             root=str(data.get("root", "")),
             source=str(data.get("source", "")),
             model=str(data.get("model", "")),
-            reference_zip=str(data.get("reference_zip", "")),
-            reference_pdf=str(data.get("reference_pdf", "")),
         )
 
 
@@ -87,7 +83,11 @@ class RevitView:
 
 @dataclass
 class RevitConfig:
-    """The Revit executable and the export setup."""
+    """The Revit executable and the export setup.
+
+    Extension point for the Revit IFC export: the export matrix (IFC version,
+    view definition, geometry settings, property sets) extends this section.
+    """
 
     exe: str = ""
     export_setup: str = ""
@@ -156,35 +156,6 @@ class CivilConfig:
 
 
 @dataclass
-class AxisConfig:
-    """How the vehicular axis is derived from the paved footprint."""
-
-    material: str = "Adoquín A1"
-    method: str = "medial_axis"
-    smooth: int = 3
-    simplify: float = 0.05
-    min_aspect: float = 1.4
-    manual_points: list[list[float]] = field(default_factory=list)
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any] | None) -> AxisConfig:
-        """Build the section from its mapping, ignoring unknown keys."""
-        data = data or {}
-        return cls(
-            material=str(data.get("material", "Adoquín A1")),
-            method=str(data.get("method", "medial_axis")),
-            smooth=int(data.get("smooth", 3)),
-            simplify=float(data.get("simplify", 0.05)),
-            min_aspect=float(data.get("min_aspect", 1.4)),
-            manual_points=[
-                [float(point[0]), float(point[1])]
-                for point in data.get("manual_points", [])
-                if isinstance(point, (list, tuple)) and len(point) >= 2
-            ],
-        )
-
-
-@dataclass
 class StagesConfig:
     """Which stages the orchestrator runs."""
 
@@ -231,27 +202,6 @@ class PathsConfig:
 
 
 @dataclass
-class CalibrationConfig:
-    """Tolerances for the section calibration."""
-
-    shape_tol: float = 0.02
-    absolute_tol: float = 0.02
-    station_step: float = 0.25
-    around: float = 10.0
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any] | None) -> CalibrationConfig:
-        """Build the section from its mapping, ignoring unknown keys."""
-        data = data or {}
-        return cls(
-            shape_tol=float(data.get("shape_tol", 0.02)),
-            absolute_tol=float(data.get("absolute_tol", 0.02)),
-            station_step=float(data.get("station_step", 0.25)),
-            around=float(data.get("around", 10.0)),
-        )
-
-
-@dataclass
 class DynamoConfig:
     """Conexion con Autodesk Dynamo (grafos y runner)."""
 
@@ -280,9 +230,7 @@ class PipelineConfig:
     revit: RevitConfig = field(default_factory=RevitConfig)
     civil3d: CivilConfig = field(default_factory=CivilConfig)
     dynamo: DynamoConfig = field(default_factory=DynamoConfig)
-    axis: AxisConfig = field(default_factory=AxisConfig)
     stages: StagesConfig = field(default_factory=StagesConfig)
-    calibration: CalibrationConfig = field(default_factory=CalibrationConfig)
     paths: PathsConfig = field(default_factory=PathsConfig)
     version: str = "1.0.0"
     description: str = ""
@@ -302,10 +250,7 @@ class PipelineConfig:
             revit=RevitConfig.from_dict(document.get("revit")),
             civil3d=CivilConfig.from_dict(document.get("civil3d")),
             dynamo=DynamoConfig.from_dict(document.get("dynamo")),
-            axis=AxisConfig.from_dict(document.get("axis")),
             stages=StagesConfig.from_dict(document.get("stages")),
-            calibration=CalibrationConfig.from_dict(
-                document.get("calibration")),
             paths=PathsConfig.from_dict(document.get("paths")),
             version=str(document.get("version", "1.0.0")),
             description=str(document.get("description", "")),
@@ -363,8 +308,6 @@ class PipelineConfig:
                 "root": self.project.root,
                 "source": self.project.source,
                 "model": self.project.model,
-                "reference_zip": self.project.reference_zip,
-                "reference_pdf": self.project.reference_pdf,
             },
             "revit": {
                 "exe": self.revit.exe,
@@ -403,27 +346,11 @@ class PipelineConfig:
                 "headless": self.dynamo.headless,
                 "player": self.dynamo.player,
             },
-            "axis": {
-                "material": self.axis.material,
-                "method": self.axis.method,
-                "smooth": self.axis.smooth,
-                "simplify": self.axis.simplify,
-                "min_aspect": self.axis.min_aspect,
-                "manual_points": [
-                    list(point) for point in self.axis.manual_points
-                ],
-            },
             "stages": {
                 "revit": self.stages.revit,
                 "tin": self.stages.tin,
                 "sections": self.stages.sections,
                 "topografia": self.stages.topografia,
-            },
-            "calibration": {
-                "shape_tol": self.calibration.shape_tol,
-                "absolute_tol": self.calibration.absolute_tol,
-                "station_step": self.calibration.station_step,
-                "around": self.calibration.around,
             },
             "paths": {
                 "config": self.paths.config,
@@ -469,27 +396,12 @@ class PipelineConfig:
             errors.append("falta el nombre de la superficie de topografía")
         if self.civil3d.surface_road == self.civil3d.surface_topo:
             errors.append("las dos superficies comparten el mismo nombre")
-        if self.axis.method not in SUPPORTED_METHODS:
-            errors.append(
-                f"método de eje desconocido: {self.axis.method}; "
-                f"use uno de {', '.join(SUPPORTED_METHODS)}"
-            )
-        if self.axis.method == "manual" and len(self.axis.manual_points) < 2:
-            errors.append("el eje manual necesita al menos dos puntos")
-        if self.axis.method != "manual" and not self.axis.material:
-            warnings.append(
-                "sin material de adoquín se usará el borde de la TIN"
-            )
         if self.civil3d.source_dwg:
             source = Path(self.civil3d.source_dwg).expanduser()
             if not source.is_absolute():
                 source = self.workspace_root / source
             if not source.is_file():
                 errors.append(f"no existe el DWG fuente: {source}")
-        if self.axis.method == "explicit" and not (
-            self.civil3d.layer_axis or self.civil3d.axis_handle
-        ):
-            errors.append("el eje explicito necesita capa o handle")
         if self.civil3d.sample_interval <= 0:
             errors.append("el intervalo de estaciones debe ser positivo")
         if self.civil3d.swath_left <= 0 or self.civil3d.swath_right <= 0:

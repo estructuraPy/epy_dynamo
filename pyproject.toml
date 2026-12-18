@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "epy_dynamo"
 version = "0.1.0"
-description = "Revit 2026 to Civil 3D 2027 pipeline: DWG export, TIN surfaces, axis and sections."
+description = "Autodesk I/O bridge for the ePy suite: Revit export and Civil 3D transport."
 authors = [{ name = "Ing. Angel Navarro-Mora M.Sc.", email = "102553393+ingahnavarro@users.noreply.github.com" }]
 maintainers = [{ name = "ANM Ingenieria", email = "102553393+ingahnavarro@users.noreply.github.com" }]
 readme = "README.md"
@@ -19,9 +19,6 @@ classifiers = [
 dependencies = [
     "epy_export>=0.5.0",
     "PySide6>=6.6",
-    "numpy>=1.24",
-    "scipy>=1.10",
-    "ezdxf>=1.0",
 ]
 
 [project.urls]

@@ -1,4 +1,4 @@
-﻿"""The pipeline workspace tab: configuration, run, log and axis preview."""
+﻿"""The pipeline workspace tab: configuration, run and log."""
 
 from __future__ import annotations
 
@@ -6,13 +6,12 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import (
-    QPointF,
     QProcess,
     QProcessEnvironment,
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -32,7 +31,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
-    QSpinBox,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -42,7 +40,6 @@ from PySide6.QtWidgets import (
 
 from epy_dynamo._core import _i18n as i18n
 from epy_dynamo._core._config import (
-    AxisConfig,
     CivilConfig,
     DynamoConfig,
     PipelineConfig,
@@ -53,13 +50,7 @@ from epy_dynamo._core._config import (
     default_pipeline,
     open_config,
 )
-from epy_dynamo._core._medial_axis import (
-    AxisResult,
-    demo_polygon,
-    derive_axis,
-)
 from epy_dynamo._core._pipeline import (
-    TIN_REPORT,
     PipelineError,
     PipelineRunner,
 )
@@ -88,74 +79,6 @@ def _spin(
     widget.setValue(value)
     widget.setSingleStep(0.5)
     return widget
-
-
-class AxisPreview(QWidget):
-    """Draw the footprint and the derived axis without a CAD engine."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._polygon: list[tuple[float, float]] = []
-        self._axis: tuple[tuple[float, float], ...] = ()
-        self.setMinimumHeight(180)
-        self.setObjectName("AxisPreview")
-
-    def set_scene(
-        self,
-        polygon: list[tuple[float, float]],
-        axis: tuple[tuple[float, float], ...],
-    ) -> None:
-        """Replace what the widget draws and repaint."""
-        self._polygon = list(polygon)
-        self._axis = tuple(axis)
-        self.update()
-
-    def paintEvent(self, event: object) -> None:  # noqa: N802
-        """Paint the footprint and its axis."""
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), QColor("#101418"))
-        if not self._polygon and len(self._axis) < 2:
-            painter.setPen(QColor("#8b9aa6"))
-            painter.drawText(
-                self.rect(),
-                Qt.AlignmentFlag.AlignCenter,
-                "Sin huella todavÃ­a",
-            )
-            return
-        bounds = self._polygon if self._polygon else list(self._axis)
-        xs = [point[0] for point in bounds]
-        ys = [point[1] for point in bounds]
-        min_x, max_x = min(xs), max(xs)
-        min_y, max_y = min(ys), max(ys)
-        width = max(max_x - min_x, 1e-6)
-        height = max(max_y - min_y, 1e-6)
-        margin = 18.0
-        scale = min(
-            (self.width() - 2 * margin) / width,
-            (self.height() - 2 * margin) / height,
-        )
-
-        def to_screen(point: tuple[float, float]) -> QPointF:
-            x = margin + (point[0] - min_x) * scale
-            y = self.height() - margin - (point[1] - min_y) * scale
-            return QPointF(x, y)
-
-        if self._polygon:
-            polygon = QPolygonF(
-                [to_screen(point) for point in self._polygon]
-            )
-            painter.setBrush(QColor(60, 120, 160, 46))
-            painter.setPen(QPen(QColor("#3f7b9c"), 1.4))
-            painter.drawPolygon(polygon)
-        if len(self._axis) >= 2:
-            painter.setPen(QPen(QColor("#f0a52b"), 2.6))
-            for first, second in zip(self._axis, self._axis[1:], strict=False):
-                painter.drawLine(to_screen(first), to_screen(second))
-            painter.setBrush(QColor("#f0a52b"))
-            painter.setPen(Qt.PenStyle.NoPen)
-            for point in (self._axis[0], self._axis[-1]):
-                painter.drawEllipse(to_screen(point), 4.0, 4.0)
 
 
 class PipelineTab(QWidget):
@@ -214,8 +137,6 @@ class PipelineTab(QWidget):
         self.project_root = _line()
         self.project_source = _line()
         self.project_model = _line()
-        self.reference_zip = _line()
-        self.reference_pdf = _line()
         form.addRow(i18n.tr("Project"), self.project_name)
         form.addRow(
             i18n.tr("Workspace"), self._with_browse(self.project_root, "dir")
@@ -227,14 +148,6 @@ class PipelineTab(QWidget):
         form.addRow(
             i18n.tr("Revit model"),
             self._with_browse(self.project_model, "file"),
-        )
-        form.addRow(
-            i18n.tr("Reference ZIP"),
-            self._with_browse(self.reference_zip, "file"),
-        )
-        form.addRow(
-            i18n.tr("Reference PDF"),
-            self._with_browse(self.reference_pdf, "file"),
         )
         layout.addWidget(self._group(i18n.tr("Project"), form, "project"))
 
@@ -334,28 +247,6 @@ class PipelineTab(QWidget):
             self._group(i18n.tr("Dynamo (Autodesk)"), dynamo, "dynamo")
         )
 
-        axis = QFormLayout()
-        self.axis_material = _line()
-        self.axis_method = QComboBox()
-        for method in (
-            "medial_axis",
-            "slices",
-            "pca",
-            "manual",
-            "explicit",
-        ):
-            self.axis_method.addItem(method, method)
-        self.axis_smooth = QSpinBox()
-        self.axis_smooth.setRange(1, 25)
-        self.axis_simplify = _spin(0.05, 0.0, 50.0, 3)
-        self.axis_aspect = _spin(1.4, 1.0, 20.0, 2)
-        axis.addRow(i18n.tr("Paver material"), self.axis_material)
-        axis.addRow(i18n.tr("Method"), self.axis_method)
-        axis.addRow(i18n.tr("Smooth"), self.axis_smooth)
-        axis.addRow(i18n.tr("Simplify"), self.axis_simplify)
-        axis.addRow(i18n.tr("Minimum aspect"), self.axis_aspect)
-        layout.addWidget(self._group(i18n.tr("Axis"), axis, "axis"))
-
         stages = QHBoxLayout()
         self.stage_revit = QCheckBox(i18n.tr("Export views"))
         self.stage_tin = QCheckBox(i18n.tr("Build TIN"))
@@ -393,23 +284,8 @@ class PipelineTab(QWidget):
         log_layout.addWidget(self.log)
         splitter.addWidget(log_box)
 
-        preview_box = QGroupBox(i18n.tr("Axis preview"))
-        preview_layout = QVBoxLayout(preview_box)
-        self.preview = AxisPreview()
-        preview_layout.addWidget(self.preview)
-        preview_buttons = QHBoxLayout()
-        self.preview_button = QPushButton(i18n.tr("Preview axis"))
-        self.preview_button.clicked.connect(self._preview)
-        preview_buttons.addWidget(self.preview_button)
-        preview_buttons.addStretch(1)
-        preview_layout.addLayout(preview_buttons)
-        self.preview_info = QLabel("")
-        self.preview_info.setWordWrap(True)
-        preview_layout.addWidget(self.preview_info)
-        splitter.addWidget(preview_box)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
-        splitter.setStretchFactor(2, 2)
         return splitter
 
     def _group(
@@ -508,8 +384,6 @@ class PipelineTab(QWidget):
         self.project_root.setText(config.project.root)
         self.project_source.setText(config.project.source)
         self.project_model.setText(config.project.model)
-        self.reference_zip.setText(config.project.reference_zip)
-        self.reference_pdf.setText(config.project.reference_pdf)
         self.revit_exe.setText(config.revit.exe)
         self.export_setup.setText(config.revit.export_setup)
         self.shared_coords.setChecked(config.revit.shared_coords)
@@ -548,17 +422,10 @@ class PipelineTab(QWidget):
         self.dynamo_graphs.setText(config.dynamo.graphs)
         self.dynamo_headless.setChecked(config.dynamo.headless)
         self.dynamo_player.setChecked(config.dynamo.player)
-        self.axis_material.setText(config.axis.material)
-        index = self.axis_method.findData(config.axis.method)
-        self.axis_method.setCurrentIndex(max(index, 0))
-        self.axis_smooth.setValue(config.axis.smooth)
-        self.axis_simplify.setValue(config.axis.simplify)
-        self.axis_aspect.setValue(config.axis.min_aspect)
         self.stage_revit.setChecked(config.stages.revit)
         self.stage_tin.setChecked(config.stages.tin)
         self.stage_sections.setChecked(config.stages.sections)
         self._refresh_checks()
-        self._preview()
 
     def apply(self) -> PipelineConfig:
         """Write the controls back into the configuration."""
@@ -568,8 +435,6 @@ class PipelineTab(QWidget):
             root=self.project_root.text().strip(),
             source=self.project_source.text().strip(),
             model=self.project_model.text().strip(),
-            reference_zip=self.reference_zip.text().strip(),
-            reference_pdf=self.reference_pdf.text().strip(),
         )
         config.revit = RevitConfig(
             exe=self.revit_exe.text().strip(),
@@ -597,14 +462,6 @@ class PipelineTab(QWidget):
             graphs=self.dynamo_graphs.text().strip(),
             headless=self.dynamo_headless.isChecked(),
             player=self.dynamo_player.isChecked(),
-        )
-        config.axis = AxisConfig(
-            material=self.axis_material.text().strip(),
-            method=str(self.axis_method.currentData()),
-            smooth=self.axis_smooth.value(),
-            simplify=self.axis_simplify.value(),
-            min_aspect=self.axis_aspect.value(),
-            manual_points=list(config.axis.manual_points),
         )
         config.stages = StagesConfig(
             revit=self.stage_revit.isChecked(),
@@ -798,63 +655,3 @@ class PipelineTab(QWidget):
 
     def _append(self, line: str) -> None:
         self.log.appendPlainText(line)
-
-    def _preview(self) -> None:
-        """Draw the reported footprint, or the bundled demo, with its axis."""
-        polygon: list[tuple[float, float]] | None = None
-        try:
-            report = PipelineRunner(self.apply()).read_report(TIN_REPORT)
-        except PipelineError:
-            report = {}
-        footprint = (
-            report.get("footprint") if isinstance(report, dict) else None
-        )
-        if isinstance(footprint, list) and len(footprint) >= 3:
-            try:
-                polygon = [
-                    (float(point[0]), float(point[1])) for point in footprint
-                ]
-            except (TypeError, ValueError, IndexError):
-                polygon = None
-        axis_data = report.get("axis") if isinstance(report, dict) else None
-        if isinstance(axis_data, dict) and axis_data.get("points"):
-            try:
-                axis_points = tuple(
-                    (float(point[0]), float(point[1]))
-                    for point in axis_data["points"]
-                )
-            except (TypeError, ValueError, IndexError):
-                axis_points = ()
-            if len(axis_points) >= 2:
-                self.preview.set_scene(polygon or [], axis_points)
-                lines = [
-                    f"{axis_data.get('method', 'eje')} - longitud "
-                    f"{float(axis_data.get('length', 0.0)):.2f} m"
-                ]
-                warnings = axis_data.get("warnings") or []
-                if isinstance(warnings, list):
-                    lines.extend(str(item) for item in warnings)
-                self.preview_info.setText("\n".join(lines))
-                return
-        if polygon is None:
-            polygon = demo_polygon()
-        config = self.apply()
-        try:
-            result: AxisResult = derive_axis(
-                polygon,
-                method=config.axis.method,
-                smooth=config.axis.smooth,
-                simplify=config.axis.simplify,
-                min_aspect=config.axis.min_aspect,
-            )
-        except ValueError as exc:
-            self.preview_info.setText(f"No se pudo derivar el eje: {exc}")
-            return
-        self.preview.set_scene(polygon, result.points)
-        lines = [
-            f"{result.method} - longitud {result.length:.2f} m - "
-            f"aspecto {result.aspect:.2f}"
-        ]
-        lines.extend(result.warnings)
-        self.preview_info.setText("\n".join(lines))
-

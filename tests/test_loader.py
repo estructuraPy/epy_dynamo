@@ -13,14 +13,13 @@ def test_settings_has_the_standard_header():
     data = settings()
     assert data["config_id"] == "settings"
     assert data["language"] == "es"
-    assert "medial_axis" in data["axis_methods"]
 
 
 def test_template_is_a_pipeline_document():
     data = template()
     assert data["config_id"] == "pipeline"
     assert data["revit"]["export_setup"] == "Export_Civil_Polymesh"
-    assert data["axis"]["material"] == "Adoquín A1"
+    assert "axis" not in data
 
 
 def test_missing_catalog(tmp_path, monkeypatch):

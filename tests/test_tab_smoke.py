@@ -20,8 +20,7 @@ def test_tab_loads_the_document(app, workspace):
     tab = PipelineTab(workspace)
     assert tab.views_table.rowCount() == 2
     assert tab.surface_road.text() == "Carretera_Revit"
-    assert tab.checks.count() == 11
-    assert tab.preview_info.text()
+    assert tab.checks.count() == 10
     tab.close()
 
 
@@ -34,16 +33,6 @@ def test_tab_edits_and_applies(app, workspace):
     assert tab.views_table.rowCount() == 2
     config = tab.apply()
     assert config.project.name == "otro"
-    assert config.axis.material == "Adoquín A1"
-    tab.close()
-
-
-def test_tab_previews_the_demo_axis(app, workspace):
-    tab = PipelineTab(workspace)
-    tab._preview()
-    text = tab.preview_info.text()
-    assert "medial_axis" in text
-    assert "longitud" in text
     tab.close()
 
 
