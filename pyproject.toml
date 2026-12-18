@@ -42,7 +42,13 @@ addopts = "-ra -q --strict-markers --strict-config"
 
 [tool.coverage.run]
 source = ["src"]
+# The GUI shell (app.py and _ui) needs a display; only the headless smoke
+# tests reach it, so it is omitted here and everything else must be covered.
 omit = ["*/tests/*", "*/__pycache__/*", "src/epy_dynamo/app.py", "src/epy_dynamo/_ui/*"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
 
 [tool.ruff]
 line-length = 79

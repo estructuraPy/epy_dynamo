@@ -373,7 +373,7 @@ class PipelineRunner:
                 + ", ".join(check.label for check in failed[:4])
             )
             if len(failed) > 4:
-                summary += "â€¦"
+                summary += "..."
         return VerifyResult(
             ok=ok, summary=summary, details=details, report=report
         )
