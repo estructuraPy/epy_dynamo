@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from epy_dynamo._core._config import PipelineConfig
+from epy_dynamo._core._schemas._config import PipelineConfig
 
 __all__ = [
     "CIVIL_DWG",
@@ -36,20 +36,16 @@ TIN_REPORT = "tin.report.json"
 SECTIONS_REPORT = "sections.report.json"
 LAST_RUN = "last_run.json"
 REVIT_DLL = (
-    Path("01_revit") / "runners" / "revit" / "bin"
-    / "RevitExportRunner.dll"
+    Path("01_revit") / "runners" / "revit" / "bin" / "RevitExportRunner.dll"
 )
 CIVIL_DLL = (
-    Path("03_tin") / "runners" / "civil3d" / "bin"
-    / "Civil3DTinRunner.dll"
+    Path("03_tin") / "runners" / "civil3d" / "bin" / "Civil3DTinRunner.dll"
 )
 GRAPH_REVIT = (
-    Path("01_revit") / "graphs" / "01_revit_export"
-    / "Revit_Export_DWG.dyn"
+    Path("01_revit") / "graphs" / "01_revit_export" / "Revit_Export_DWG.dyn"
 )
 GRAPH_CIVIL = (
-    Path("03_tin") / "graphs" / "02_civil3d_tin"
-    / "Civil3D_Build_TIN.dyn"
+    Path("03_tin") / "graphs" / "02_civil3d_tin" / "Civil3D_Build_TIN.dyn"
 )
 PROBE_DLL = (
     Path("stages")
@@ -400,4 +396,3 @@ class PipelineRunner:
             return
         opener = "open" if sys.platform == "darwin" else "xdg-open"
         subprocess.Popen([opener, str(target)])
-

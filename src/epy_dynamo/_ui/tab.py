@@ -38,8 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from epy_dynamo._core import _i18n as i18n
-from epy_dynamo._core._config import (
+from epy_dynamo._core._schemas._config import (
     CivilConfig,
     DynamoConfig,
     PipelineConfig,
@@ -50,7 +49,8 @@ from epy_dynamo._core._config import (
     default_pipeline,
     open_config,
 )
-from epy_dynamo._core._pipeline import (
+from epy_dynamo._core._utils import _i18n as i18n
+from epy_dynamo._core._utils._pipeline import (
     PipelineError,
     PipelineRunner,
 )

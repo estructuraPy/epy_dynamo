@@ -21,9 +21,9 @@ from PySide6.QtWidgets import (
     QToolBar,
 )
 
-from epy_dynamo._core import _i18n as i18n
-from epy_dynamo._core._config import default_pipeline, open_config
-from epy_dynamo._core._pipeline import PipelineRunner
+from epy_dynamo._core._schemas._config import default_pipeline, open_config
+from epy_dynamo._core._utils import _i18n as i18n
+from epy_dynamo._core._utils._pipeline import PipelineRunner
 from epy_dynamo._ui.tab import PipelineTab
 from epy_dynamo.epy_suite_connect import (
     launch_hint,

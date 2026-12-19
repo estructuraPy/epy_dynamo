@@ -9,7 +9,7 @@ os.environ.setdefault("EPY_DYNAMO_LANGUAGE", "es")
 
 import pytest  # noqa: E402
 
-from epy_dynamo._core._config import default_pipeline  # noqa: E402
+from epy_dynamo._core._schemas._config import default_pipeline  # noqa: E402
 
 
 @pytest.fixture
@@ -32,16 +32,22 @@ def workspace(tmp_path):
     (root / "stages/00_shared/scripts/run_pipeline.ps1").write_text(
         "# orchestrator\n", encoding="utf-8"
     )
-    (root / "stages/01_revit/graphs/01_revit_export/"
-     "Revit_Export_DWG.dyn").write_text("{}", encoding="utf-8")
-    (root / "stages/03_tin/graphs/02_civil3d_tin/"
-     "Civil3D_Build_TIN.dyn").write_text("{}", encoding="utf-8")
-    (root / "stages/01_revit/runners/revit/bin/"
-     "RevitExportRunner.dll").write_text("", encoding="utf-8")
-    (root / "stages/00_shared/tools/GeometryProbe/bin/Release/"
-     "EpyGeometryProbe.dll").write_text("", encoding="utf-8")
-    (root / "stages/03_tin/runners/civil3d/bin/"
-     "Civil3DTinRunner.dll").write_text("", encoding="utf-8")
+    (
+        root / "stages/01_revit/graphs/01_revit_export/Revit_Export_DWG.dyn"
+    ).write_text("{}", encoding="utf-8")
+    (
+        root / "stages/03_tin/graphs/02_civil3d_tin/Civil3D_Build_TIN.dyn"
+    ).write_text("{}", encoding="utf-8")
+    (
+        root / "stages/01_revit/runners/revit/bin/RevitExportRunner.dll"
+    ).write_text("", encoding="utf-8")
+    (
+        root / "stages/00_shared/tools/GeometryProbe/bin/Release/"
+        "EpyGeometryProbe.dll"
+    ).write_text("", encoding="utf-8")
+    (
+        root / "stages/03_tin/runners/civil3d/bin/Civil3DTinRunner.dll"
+    ).write_text("", encoding="utf-8")
     model = tmp_path / "modelo.rvt"
     model.write_text("rvt", encoding="utf-8")
     revit = tmp_path / "Revit.exe"

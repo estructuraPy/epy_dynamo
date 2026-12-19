@@ -20,15 +20,6 @@ from __future__ import annotations
 
 from epy_export import pin_system_icu
 
-from epy_dynamo._core._config import (
-    CivilConfig,
-    PipelineConfig,
-    ProjectConfig,
-    RevitConfig,
-    RevitView,
-    default_pipeline,
-    open_config,
-)
 from epy_dynamo._core._loaders import (
     ConfigEntryError,
     clear_config_caches,
@@ -42,6 +33,15 @@ from epy_dynamo._core._loaders import (
     set_config_value,
     user_config_home,
     write_config,
+)
+from epy_dynamo._core._schemas._config import (
+    CivilConfig,
+    PipelineConfig,
+    ProjectConfig,
+    RevitConfig,
+    RevitView,
+    default_pipeline,
+    open_config,
 )
 
 __version__ = "0.1.0"

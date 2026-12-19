@@ -236,4 +236,3 @@ def tr(key: str, **values: object) -> str:
     table = _ES if _lang == "es" else _EN
     label = table.get(key, key)
     return label.format(**values) if values else label
-

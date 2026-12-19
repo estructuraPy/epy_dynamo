@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from epy_dynamo._core import _i18n as i18n
+from epy_dynamo._core._utils import _i18n as i18n
 
 
 @pytest.fixture(autouse=True)

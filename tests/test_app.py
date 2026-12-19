@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from epy_dynamo._core._config import ConfigError
+from epy_dynamo._core._schemas._config import (
+    ConfigError,
+)
 from epy_dynamo.app import main
 
 

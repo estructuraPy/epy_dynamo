@@ -381,9 +381,7 @@ class PipelineConfig:
         elif not self.model_path.is_file():
             errors.append(f"no existe el modelo: {self.model_path}")
         if not self.revit.export_setup:
-            errors.append(
-                "falta el nombre de la configuración de exportación"
-            )
+            errors.append("falta el nombre de la configuración de exportación")
         if not self.revit.views:
             errors.append("no hay vistas configuradas para exportar")
         if not self.revit.exe or not Path(self.revit.exe).is_file():
@@ -459,5 +457,3 @@ def open_config(path: str | Path) -> PipelineConfig:
 def settings_document() -> dict[str, Any]:
     """Return the bundled application settings (used by the window)."""
     return settings()
-
-
