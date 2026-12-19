@@ -1,5 +1,5 @@
 {
-  "config_id": "settings",
+  "setting_id": "settings",
   "version": "1.0.0",
   "description": "Default settings for epy_dynamo.",
   "audit_status": "n_a",

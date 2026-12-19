@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from epy_dynamo._config import _loader
 from epy_dynamo._core import _config as cfg
 from epy_dynamo._core._config import (
     ConfigError,
@@ -24,57 +23,6 @@ from epy_dynamo.epy_suite_connect import _studio
 from epy_dynamo.epy_suite_connect._studio import _registration
 from epy_dynamo.epy_suite_connect._studio._connect import open_app
 from epy_dynamo.epy_suite_connect._studio._manifest import manifest
-
-HEADER = {
-    "config_id": "demo",
-    "version": "1.0.0",
-    "description": "d",
-    "audit_status": "n_a",
-    "audit_notes": "n",
-    "references": {"entries": []},
-}
-
-
-class TestTheBundledCatalogLoader:
-    def _catalog(self, tmp_path, monkeypatch, document):
-        (tmp_path / "demo.epyson").write_text(
-            json.dumps(document), encoding="utf-8"
-        )
-        monkeypatch.setattr(_loader, "config_dir", lambda: tmp_path)
-
-    def test_a_catalog_that_is_not_an_object_is_refused(
-        self, tmp_path, monkeypatch
-    ):
-        self._catalog(tmp_path, monkeypatch, [1])
-        with pytest.raises(ValueError, match="must contain a JSON object"):
-            _loader.read_epyson("demo")
-
-    def test_a_catalog_missing_a_header_key_is_refused_by_name(
-        self, tmp_path, monkeypatch
-    ):
-        self._catalog(tmp_path, monkeypatch, {"config_id": "demo"})
-        with pytest.raises(ValueError, match="is missing"):
-            _loader.read_epyson("demo")
-
-    def test_a_catalog_declaring_another_id_is_refused(
-        self, tmp_path, monkeypatch
-    ):
-        self._catalog(tmp_path, monkeypatch, {**HEADER, "config_id": "other"})
-        with pytest.raises(ValueError, match="declares config_id='other'"):
-            _loader.read_epyson("demo")
-
-    def test_a_text_asset_is_read_from_the_package_folder(
-        self, tmp_path, monkeypatch
-    ):
-        (tmp_path / "note.txt").write_text("hello", encoding="utf-8")
-        monkeypatch.setattr(_loader, "config_dir", lambda: tmp_path)
-        assert _loader.asset_text("note.txt") == "hello"
-
-    def test_a_text_asset_falls_back_to_the_package_resources(
-        self, tmp_path, monkeypatch
-    ):
-        monkeypatch.setattr(_loader, "config_dir", lambda: tmp_path)
-        assert "pipeline" in _loader.asset_text("pipeline.epyson")
 
 
 class TestTheConfiguration:
@@ -120,7 +68,7 @@ class TestTheConfiguration:
             open_config(bad)
 
     def test_the_application_settings_are_bundled(self):
-        assert cfg.settings_document()["config_id"] == "settings"
+        assert cfg.settings_document()["setting_id"] == "settings"
 
     def test_the_default_source_is_the_conventional_folder_when_it_exists(
         self, tmp_path, monkeypatch

@@ -1,5 +1,5 @@
 {
-  "config_id": "pipeline",
+  "catalog_id": "pipeline",
   "version": "1.0.0",
   "description": "Revit export and Civil 3D transport: export 3D views to DWG, build TIN surfaces and sample sections. Road geometry (alignments, sections, footprint axes) is owned by epy_highways.",
   "audit_status": "n_a",

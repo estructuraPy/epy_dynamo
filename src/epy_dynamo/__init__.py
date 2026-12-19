@@ -29,11 +29,37 @@ from epy_dynamo._core._config import (
     default_pipeline,
     open_config,
 )
+from epy_dynamo._core._loaders import (
+    ConfigEntryError,
+    clear_config_caches,
+    config_catalogue,
+    config_categories,
+    config_schema,
+    list_config,
+    read_config,
+    remove_config,
+    reset_config,
+    set_config_value,
+    user_config_home,
+    write_config,
+)
 
 __version__ = "0.1.0"
 __author__ = "Ing. Angel Navarro-Mora M.Sc."
 
 __all__ = [
+    "ConfigEntryError",
+    "clear_config_caches",
+    "config_catalogue",
+    "config_categories",
+    "config_schema",
+    "list_config",
+    "read_config",
+    "remove_config",
+    "reset_config",
+    "set_config_value",
+    "user_config_home",
+    "write_config",
     "CivilConfig",
     "PipelineConfig",
     "ProjectConfig",

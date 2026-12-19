@@ -1,5 +1,4 @@
-"""Bundled catalogs and defaults for epy_dynamo."""
+"""Bundled ``.epyson`` data only: ``_settings/`` and ``_catalogs/``.
 
-from epy_dynamo._config._loader import read_epyson, settings, template
-
-__all__ = ["read_epyson", "settings", "template"]
+The readers live in ``epy_dynamo._core._loaders``.
+"""

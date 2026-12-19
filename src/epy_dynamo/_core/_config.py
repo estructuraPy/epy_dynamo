@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from epy_dynamo._config._loader import settings, template
+from epy_dynamo._core._loaders import settings, template
 
 CONFIG_ID = "pipeline"
 
@@ -425,7 +425,11 @@ def _default_source() -> Path:
 
 def default_pipeline() -> PipelineConfig:
     """Return the bundled document with this machine's folders filled in."""
-    document = template()
+    entry = template()
+    # The bundled entry is identified by ``catalog_id``; the document a
+    # project owns is identified by ``config_id``.
+    entry.pop("catalog_id")
+    document = {"config_id": CONFIG_ID, **entry}
     source = _default_source()
     root = source / "pipeline"
     document["project"]["root"] = str(root)
