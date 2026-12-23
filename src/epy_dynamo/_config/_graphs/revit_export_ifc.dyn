@@ -1,0 +1,96 @@
+{
+  "Uuid": "5b2e8c1a-7d3f-4a96-9c0e-2f4d6a8b1c35",
+  "IsCustomNode": false,
+  "Description": "Open a Revit model and export it to IFC through Document.Export; the job comes from the file named in EPY_DYNAMO_JOB.",
+  "Name": "revit_export_ifc",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "# Python node of revit_export_ifc.dyn (CPython3 engine, Dynamo for Revit).\n# The launcher writes a JSON job file and names it in EPY_DYNAMO_JOB; this node\n# uses the model the journal already opened, calls Document.Export with IFCExportOptions and writes the\n# outcome next to the job. Nothing here is specific to one project.\nimport json\nimport os\nimport traceback\n\nimport clr\n\nclr.AddReference(\"RevitAPI\")\nclr.AddReference(\"RevitServices\")\nfrom Autodesk.Revit.DB import IFCExportOptions, IFCVersion, Transaction\nfrom RevitServices.Persistence import DocumentManager\n\njob_path = os.environ[\"EPY_DYNAMO_JOB\"]\nwith open(job_path, encoding=\"utf-8\") as handle:\n    job = json.load(handle)\noutcome = {\"ok\": False, \"detail\": \"\", \"file\": \"\"}\ntry:\n    uiapp = DocumentManager.Instance.CurrentUIApplication\n    document = uiapp.ActiveUIDocument.Document\n    options = IFCExportOptions()\n    options.FileVersion = getattr(IFCVersion, job[\"ifc_version\"])\n    options.ExportBaseQuantities = bool(job[\"base_quantities\"])\n    for key, value in job[\"options\"].items():\n        options.AddOption(key, str(value))\n    transaction = Transaction(document, \"epy ifc export\")\n    transaction.Start()\n    exported = document.Export(job[\"folder\"], job[\"name\"], options)\n    transaction.RollBack()\n    target = os.path.join(job[\"folder\"], job[\"name\"])\n    outcome[\"ok\"] = bool(exported) and os.path.isfile(target)\n    outcome[\"file\"] = target\n    outcome[\"detail\"] = \"exported\" if outcome[\"ok\"] else \"Document.Export returned %s\" % exported\nexcept Exception:\n    outcome[\"detail\"] = traceback.format_exc()\nfinally:\n    with open(job[\"result\"], \"w\", encoding=\"utf-8\") as handle:\n        json.dump(outcome, handle)\nOUT = outcome\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "a7c3f1e2b9d44f6e8a1c0d5b7e3f9a21",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "c1d2e3f4a5b6478899aabbccddeeff00",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Bindings": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "3.6",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "3.6.0.2194",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Id": "a7c3f1e2b9d44f6e8a1c0d5b7e3f9a21",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 0.0,
+        "Y": 0.0
+      }
+    ],
+    "Annotations": [],
+    "X": 0.0,
+    "Y": 0.0,
+    "Zoom": 1.0
+  }
+}

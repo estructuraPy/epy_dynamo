@@ -42,8 +42,11 @@ def test_every_shipped_entry_loads_under_its_own_id(home, category, entry_id):
 
 
 def test_the_categories_are_discovered():
+    # _graphs (Dynamo graphs) and _media (icon) hold data files, not epyson entries.
     assert config_catalogue() == {
         "_catalogs": ["pipeline"],
+        "_graphs": [],
+        "_media": [],
         "_settings": ["settings"],
     }
 
