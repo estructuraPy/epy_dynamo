@@ -288,3 +288,9 @@ def test_no_powershell_on_the_path_finds_nothing(workspace, monkeypatch):
 
     monkeypatch.setattr(shutil, "which", lambda name: None)
     assert PipelineRunner(workspace)._powershell() is None
+
+
+def test_verify_with_the_revit_stage_off_checks_no_view_drawing(workspace):
+    workspace.stages.revit = False
+    result = PipelineRunner(workspace).verify()
+    assert not any(check.key.startswith("dwg:") for check in result.details)

@@ -31,8 +31,8 @@ def test_round_trip(tmp_path):
     config.project.model = "modelo.rvt"
     (tmp_path / "modelo.rvt").write_text("x", encoding="utf-8")
     config.path = tmp_path / "config" / "pipeline.epyson"
-    config.save()
-    reopened = open_config(config.path)
+    saved = config.save()
+    reopened = open_config(saved)
     assert reopened.project.model == "modelo.rvt"
     assert reopened.to_document()["config_id"] == "pipeline"
     assert reopened.civil3d.sample_interval == 10.0
@@ -270,3 +270,23 @@ def test_off_windows_nothing_is_guessed(monkeypatch, tmp_path):
     }
     assert cfg._detected_exe(section) == ""
     assert cfg._detected_exe({"exe": ""}) == ""
+
+
+def test_a_program_files_root_without_a_match_is_skipped(
+    monkeypatch, tmp_path
+):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    exe = tmp_path / "x86" / "Autodesk" / "AutoCAD 2027" / "acad.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("x", encoding="utf-8")
+    monkeypatch.delenv("EPY_CIVIL3D_EXE", raising=False)
+    monkeypatch.setenv("PROGRAMFILES", str(empty))
+    monkeypatch.setenv("PROGRAMFILES(X86)", str(tmp_path / "x86"))
+    monkeypatch.setattr(sys, "platform", "win32")
+    section = {
+        "exe": "",
+        "exe_env": "EPY_CIVIL3D_EXE",
+        "exe_glob": "Autodesk/AutoCAD */acad.exe",
+    }
+    assert cfg._detected_exe(section) == str(exe)

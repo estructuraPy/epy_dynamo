@@ -19,6 +19,8 @@ from epy_dynamo._core._loaders import (
     write_config,
 )
 
+# kepygit derives the id key from the folder; "media" is a plural already.
+_IRREGULAR = {"media": "medium"}
 _SHIPPED = [
     (category, entry_id)
     for category, ids in config_catalogue().items()
@@ -36,17 +38,16 @@ def home(tmp_path, monkeypatch):
 @pytest.mark.parametrize(("category", "entry_id"), _SHIPPED)
 def test_every_shipped_entry_loads_under_its_own_id(home, category, entry_id):
     data = read_config(category, entry_id)
-    key = f"{category.strip('_').removesuffix('s')}_id"
+    stem = category.strip("_").removesuffix("s")
+    key = f"{_IRREGULAR.get(stem, stem)}_id"
     assert next(iter(data)) == key
     assert data[key] == entry_id
 
 
 def test_the_categories_are_discovered():
-    # _graphs (Dynamo graphs) and _media (icon) hold data files, not epyson entries.
     assert config_catalogue() == {
         "_catalogs": ["pipeline"],
-        "_graphs": [],
-        "_media": [],
+        "_media": ["application_icons"],
         "_settings": ["settings"],
     }
 

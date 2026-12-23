@@ -612,7 +612,7 @@ class PipelineTab(QWidget):
         self.status_changed.emit(i18n.tr("Run..."))
 
     def _read(self, process: QProcess) -> None:
-        data = bytes(process.readAllStandardOutput()).decode(
+        data = bytes(process.readAllStandardOutput().data()).decode(
             "utf-8", errors="replace"
         )
         for line in data.splitlines():

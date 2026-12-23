@@ -1,0 +1,7 @@
+{
+  "medium_id": "application_icons",
+  "version": "1.0.0",
+  "audit_status": "n_a",
+  "description": "Application icon files shipped with epy_dynamo and named by the studio manifest.",
+  "files": ["epy_dynamo.ico"]
+}

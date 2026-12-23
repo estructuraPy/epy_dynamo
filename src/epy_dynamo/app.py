@@ -92,11 +92,11 @@ class DynamoWindow(QMainWindow):
         self.addToolBar(self.toolbar)
         self._texts.append((self.toolbar.setWindowTitle, "Main"))
         self.open_action = self._action("Open...")
-        self.open_action.setShortcut(QKeySequence.Open)
+        self.open_action.setShortcut(QKeySequence.StandardKey.Open)
         self.open_action.triggered.connect(self.open_dialog)
         self.toolbar.addAction(self.open_action)
         self.save_action = self._action("Save")
-        self.save_action.setShortcut(QKeySequence.Save)
+        self.save_action.setShortcut(QKeySequence.StandardKey.Save)
         self.save_action.triggered.connect(self._save)
         self.toolbar.addAction(self.save_action)
         self.toolbar.addSeparator()
@@ -178,11 +178,12 @@ class DynamoWindow(QMainWindow):
         self.setWindowTitle(i18n.tr("app"))
         for setter, key in self._texts:
             setter(i18n.tr(key))  # type: ignore[operator]
-        self.header.set_language(i18n.current_language())
-        self.header.set_texts(
-            "ePy Dynamo",
-            i18n.tr("Dynamo pipeline: Revit to Civil 3D."),
-        )
+        if self.header is not None:
+            self.header.set_language(i18n.current_language())
+            self.header.set_texts(
+                "ePy Dynamo",
+                i18n.tr("Dynamo pipeline: Revit to Civil 3D."),
+            )
         for code, action in self._language_actions.items():
             action.setChecked(code == i18n.current_language())
 
@@ -190,7 +191,7 @@ class DynamoWindow(QMainWindow):
         action = self.sender()
         code = (
             str(action.data())
-            if action is not None
+            if isinstance(action, QAction)
             else i18n.current_language()
         )
         i18n.set_language(code)
@@ -198,7 +199,7 @@ class DynamoWindow(QMainWindow):
 
     def _open_studio(self) -> None:
         try:
-            from epy_export._core._studio_connect import open_app
+            from epy_export.epy_suite_connect import open_app
 
             open_app("epy_studio")
         except Exception:  # pragma: no cover - best effort door
