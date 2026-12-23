@@ -31,7 +31,7 @@ Issues = "https://github.com/estructuraPy/epy_dynamo/issues"
 dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.11.0"]
 
 [project.gui-scripts]
-epy_dynamo = "epy_dynamo.app:main"
+epy_dynamo = "epy_dynamo._api:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/epy_dynamo"]
@@ -43,9 +43,9 @@ addopts = "-ra -q --strict-markers --strict-config"
 
 [tool.coverage.run]
 source = ["src"]
-# The GUI shell (app.py and _ui) needs a display; only the headless smoke
+# The GUI shell (_ui) needs a display; only the headless smoke
 # tests reach it, so it is omitted here and everything else must be covered.
-omit = ["*/tests/*", "*/__pycache__/*", "src/epy_dynamo/app.py", "src/epy_dynamo/_ui/*"]
+omit = ["*/tests/*", "*/__pycache__/*", "src/epy_dynamo/_ui/*"]
 
 [tool.coverage.report]
 fail_under = 100

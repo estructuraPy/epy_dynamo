@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from epy_dynamo._api import main
 from epy_dynamo._core._schemas._config import (
     ConfigError,
 )
-from epy_dynamo.app import main
 
 
 def test_version(capsys):
@@ -19,7 +19,7 @@ def test_register(capsys):
     assert main(["--register"]) == 0
     output = capsys.readouterr().out
     assert "claims no document type" in output
-    assert "epy_dynamo.app" in output
+    assert "epy_dynamo._api" in output
 
 
 def test_unregister(capsys):

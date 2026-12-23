@@ -11,11 +11,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from epy_kepygit.epy_suite_connect import ConfigEntryError, ConfigStore
+from epy_kepygit.epy_suite_connect import ConfigStore
 
 __all__ = [
     "STORE",
-    "ConfigEntryError",
     "clear_config_caches",
     "config_catalogue",
     "config_categories",

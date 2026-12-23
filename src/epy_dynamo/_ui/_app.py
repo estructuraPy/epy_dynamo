@@ -405,6 +405,3 @@ def main(argv: list[str] | None = None) -> int:
     window.show()
     return app.exec()
 
-
-if __name__ == "__main__":
-    raise SystemExit(main())

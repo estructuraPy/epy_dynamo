@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import pytest
+from epy_kepygit.epy_suite_connect import ConfigEntryError
 
 import epy_dynamo
 from epy_dynamo import epy_suite_connect
 from epy_dynamo._core import _loaders
 from epy_dynamo._core._loaders import (
     STORE,
-    ConfigEntryError,
     clear_config_caches,
     config_catalogue,
     read_config,

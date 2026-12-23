@@ -2,7 +2,6 @@
 
 from epy_dynamo._core._loaders._loader import (
     STORE,
-    ConfigEntryError,
     clear_config_caches,
     config_catalogue,
     config_categories,
@@ -20,7 +19,6 @@ from epy_dynamo._core._loaders._loader import (
 
 __all__ = [
     "STORE",
-    "ConfigEntryError",
     "clear_config_caches",
     "config_catalogue",
     "config_categories",

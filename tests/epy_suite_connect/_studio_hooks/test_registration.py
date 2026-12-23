@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from epy_dynamo.epy_suite_connect import manifest, register, unregister
-from epy_dynamo.epy_suite_connect._studio import _registration
+from epy_dynamo.epy_suite_connect._studio_hooks import _registration
 
 
 def test_registration_says_it_claims_nothing():

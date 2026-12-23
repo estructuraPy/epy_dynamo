@@ -37,7 +37,7 @@ def test_tab_edits_and_applies(app, workspace):
 
 
 def test_window_opens_one_tab(app):
-    from epy_dynamo.app import DynamoWindow
+    from epy_dynamo._ui._app import DynamoWindow
 
     window = DynamoWindow()
     assert window.tabs.count() == 1

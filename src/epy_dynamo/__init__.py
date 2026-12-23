@@ -13,7 +13,7 @@ Autodesk tools and the suite::
 
     from epy_dynamo import PipelineConfig
 
-The GUI entry point is ``epy_dynamo.app:main``.
+The GUI entry point is ``epy_dynamo._api:main``.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from __future__ import annotations
 from epy_export import pin_system_icu
 
 from epy_dynamo._core._loaders import (
-    ConfigEntryError,
     clear_config_caches,
     config_catalogue,
     config_categories,
@@ -48,7 +47,6 @@ __version__ = "0.1.0"
 __author__ = "Ing. Angel Navarro-Mora M.Sc."
 
 __all__ = [
-    "ConfigEntryError",
     "clear_config_caches",
     "config_catalogue",
     "config_categories",

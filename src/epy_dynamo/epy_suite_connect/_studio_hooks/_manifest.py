@@ -76,7 +76,7 @@ MANIFEST = StudioManifest(
     register="none",
     document_types=(),
     icon="",
-    entry_point="epy_dynamo.app",
+    entry_point="epy_dynamo._api",
 )
 """ePy Dynamo's identity as ePy Studio's selector sees it."""
 

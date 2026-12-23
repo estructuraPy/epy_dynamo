@@ -1,7 +1,6 @@
 """Adapters between epy_dynamo and the other ePy applications."""
 
 from epy_dynamo._core._loaders import (
-    ConfigEntryError,
     clear_config_caches,
     config_catalogue,
     config_categories,
@@ -15,7 +14,7 @@ from epy_dynamo._core._loaders import (
     write_config,
 )
 
-from ._studio import (
+from ._studio_hooks import (
     Handoff,
     StudioConnectError,
     StudioManifest,
@@ -30,7 +29,6 @@ from ._studio import (
 )
 
 __all__ = [
-    "ConfigEntryError",
     "clear_config_caches",
     "config_catalogue",
     "config_categories",
