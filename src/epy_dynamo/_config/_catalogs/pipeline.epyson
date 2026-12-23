@@ -3,13 +3,15 @@
   "version": "1.0.0",
   "description": "Revit export and Civil 3D transport: export 3D views to DWG, build TIN surfaces and sample sections. Road geometry (alignments, sections, footprint axes) is owned by epy_highways.",
   "audit_status": "n_a",
-  "audit_notes": "Pipeline configuration: file locations, view and category names, surface names, sampling parameters. No physical or monetary magnitude.",
+  "audit_notes": "Pipeline configuration: file locations, view and category names, surface names, sampling parameters. No physical or monetary magnitude. Revit and Civil 3D are Windows-only: an empty exe is resolved when a document is created, from the environment variable named by exe_env, else from the newest match of exe_glob under the Program Files folders.",
   "references": {
     "entries": []
   },
   "project": {"name": "pipeline", "root": "", "source": "", "model": ""},
   "revit": {
-    "exe": "C:\\Program Files\\Autodesk\\Revit 2026\\Revit.exe",
+    "exe": "",
+    "exe_env": "EPY_REVIT_EXE",
+    "exe_glob": "Autodesk/Revit */Revit.exe",
     "export_setup": "Export_Civil_Polymesh",
     "shared_coords": true,
     "views": [
@@ -25,7 +27,7 @@
       }
     ]
   },
-  "civil3d": {"exe": "C:\\Program Files\\Autodesk\\AutoCAD 2027\\acad.exe", "template": "", "surface_road": "Carretera_Revit", "surface_topo": "Topografia_Revit", "normal_z_min": 0.02, "layer_axis": "", "surface_style": "", "alignment_style": "", "section_style": "", "sample_interval": 10.0, "swath_left": 8.0, "swath_right": 8.0, "source_dwg": "", "road_layer": "C-ROAD-____-OTLN", "topo_layer": "C-TOPO-____-OTLN", "axis_handle": ""},
+  "civil3d": {"exe": "", "exe_env": "EPY_CIVIL3D_EXE", "exe_glob": "Autodesk/AutoCAD */acad.exe", "template": "", "surface_road": "Carretera_Revit", "surface_topo": "Topografia_Revit", "normal_z_min": 0.02, "layer_axis": "", "surface_style": "", "alignment_style": "", "section_style": "", "sample_interval": 10.0, "swath_left": 8.0, "swath_right": 8.0, "source_dwg": "", "road_layer": "C-ROAD-____-OTLN", "topo_layer": "C-TOPO-____-OTLN", "axis_handle": ""},
   "dynamo": {"exe": "", "graphs": "stages", "headless": true, "player": false},
   "stages": {"revit": true, "tin": true, "sections": true},
   "paths": {"config": "stages/00_shared/config", "scripts": "stages/00_shared/scripts", "graphs": "stages", "runners": "stages", "out": "stages/00_runs/out", "logs": "stages/00_runs/logs"}

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -421,6 +422,36 @@ def _default_source() -> Path:
     return candidate if candidate.is_dir() else Path.cwd()
 
 
+_PROGRAM_FILES_VARS = ("PROGRAMFILES", "PROGRAMFILES(X86)")
+
+
+def _detected_exe(section: dict[str, Any]) -> str:
+    """Resolve a host executable the template leaves empty.
+
+    Revit and Civil 3D exist only on Windows. The environment variable named
+    by ``exe_env`` wins; otherwise the newest match of ``exe_glob`` under the
+    Program Files folders. Anything not found is ``""`` (the validation then
+    reports the missing host by name).
+    """
+    declared = str(section.get("exe", ""))
+    if declared:
+        return declared
+    named = os.environ.get(str(section.get("exe_env", "")), "")
+    if named:
+        return named
+    pattern = str(section.get("exe_glob", ""))
+    if not pattern or sys.platform != "win32":
+        return ""
+    for variable in _PROGRAM_FILES_VARS:
+        root = os.environ.get(variable)
+        if not root:
+            continue
+        hits = sorted(Path(root).glob(pattern), reverse=True)
+        if hits:
+            return str(hits[0])
+    return ""
+
+
 def default_pipeline() -> PipelineConfig:
     """Return the bundled document with this machine's folders filled in."""
     entry = template()
@@ -432,6 +463,8 @@ def default_pipeline() -> PipelineConfig:
     root = source / "pipeline"
     document["project"]["root"] = str(root)
     document["project"]["source"] = str(source)
+    for host in ("revit", "civil3d"):
+        document[host]["exe"] = _detected_exe(document[host])
     models = sorted(source.glob("*.rvt"))
     if models:
         document["project"]["model"] = models[0].name

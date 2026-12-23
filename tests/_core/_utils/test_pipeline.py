@@ -185,15 +185,18 @@ class TestTheRunner:
         with pytest.raises(PipelineError, match="PowerShell"):
             PipelineRunner(workspace).command()
 
-    def test_powershell_is_found_by_either_name(self, workspace, monkeypatch):
+    def test_powershell_is_found_by_either_name(
+        self, workspace, monkeypatch, tmp_path
+    ):
         import shutil
 
+        pwsh = str(tmp_path / "ps" / "pwsh")
         monkeypatch.setattr(
             shutil,
             "which",
-            lambda name: "C:/ps/pwsh" if name == "powershell" else None,
+            lambda name: pwsh if name == "powershell" else None,
         )
-        assert PipelineRunner(workspace)._powershell() == "C:/ps/pwsh"
+        assert PipelineRunner(workspace)._powershell() == pwsh
 
     def test_an_unreadable_last_run_report_fails_the_check(self, workspace):
         runner = PipelineRunner(workspace)

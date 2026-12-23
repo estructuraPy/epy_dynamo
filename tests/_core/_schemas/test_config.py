@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -216,3 +217,55 @@ class TestTheConfiguration:
         text = " | ".join(report.warnings)
         for fragment in ("etapas", "repetidos", "únicos"):
             assert fragment in text
+
+
+def test_the_template_carries_no_machine_specific_host_path():
+    from epy_dynamo._core._loaders import template
+
+    document = template()
+    for host in ("revit", "civil3d"):
+        assert document[host]["exe"] == ""
+        assert document[host]["exe_env"].startswith("EPY_")
+
+
+def test_a_declared_exe_is_kept(monkeypatch):
+    assert cfg._detected_exe({"exe": "x", "exe_env": "EPY_X"}) == "x"
+
+
+def test_the_environment_names_the_host(monkeypatch, tmp_path):
+    monkeypatch.setenv("EPY_CIVIL3D_EXE", str(tmp_path / "acad"))
+    section = {"exe": "", "exe_env": "EPY_CIVIL3D_EXE"}
+    assert cfg._detected_exe(section) == str(tmp_path / "acad")
+
+
+def test_windows_finds_the_newest_install(monkeypatch, tmp_path):
+    for year in ("2025", "2027"):
+        exe = tmp_path / "Autodesk" / f"AutoCAD {year}" / "acad.exe"
+        exe.parent.mkdir(parents=True)
+        exe.write_text("x", encoding="utf-8")
+    monkeypatch.delenv("EPY_CIVIL3D_EXE", raising=False)
+    monkeypatch.delenv("PROGRAMFILES", raising=False)
+    monkeypatch.setenv("PROGRAMFILES(X86)", str(tmp_path))
+    monkeypatch.setattr(sys, "platform", "win32")
+    section = {
+        "exe": "",
+        "exe_env": "EPY_CIVIL3D_EXE",
+        "exe_glob": "Autodesk/AutoCAD */acad.exe",
+    }
+    newest = tmp_path / "Autodesk" / "AutoCAD 2027" / "acad.exe"
+    assert cfg._detected_exe(section) == str(newest)
+    monkeypatch.delenv("PROGRAMFILES(X86)")
+    assert cfg._detected_exe(section) == ""
+
+
+def test_off_windows_nothing_is_guessed(monkeypatch, tmp_path):
+    monkeypatch.delenv("EPY_CIVIL3D_EXE", raising=False)
+    monkeypatch.setenv("PROGRAMFILES", str(tmp_path))
+    monkeypatch.setattr(sys, "platform", "linux")
+    section = {
+        "exe": "",
+        "exe_env": "EPY_CIVIL3D_EXE",
+        "exe_glob": "Autodesk/AutoCAD */acad.exe",
+    }
+    assert cfg._detected_exe(section) == ""
+    assert cfg._detected_exe({"exe": ""}) == ""
