@@ -268,7 +268,7 @@ class TestTheRunner:
         import os
         import subprocess
 
-        calls: list[object] = []
+        calls: list[tuple] = []
         monkeypatch.setattr(sys, "platform", platform)
         monkeypatch.setattr(
             os,

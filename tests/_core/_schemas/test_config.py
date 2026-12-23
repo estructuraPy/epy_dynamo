@@ -115,6 +115,7 @@ def test_save_creates_the_folder(tmp_path):
     path = config.save(target)
     assert path == target
     assert path.is_file()
+    assert config.path is not None
     assert Path(config.path) == target
 
 
