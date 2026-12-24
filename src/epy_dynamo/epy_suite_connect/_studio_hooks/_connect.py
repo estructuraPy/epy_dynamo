@@ -27,7 +27,7 @@ def handoff(payload: dict[str, Any] | None = None) -> Handoff:
     return Handoff(path=path, stage=str(data.get("stage", "all")))
 
 
-def command(entry_point: str = "epy_dynamo._api") -> list[str]:
+def command(entry_point: str = "epy_dynamo.dynamo") -> list[str]:
     """Return the executable command Studio should launch."""
     return ["epy_dynamo", "--entry", entry_point]
 

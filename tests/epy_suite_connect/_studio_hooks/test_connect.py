@@ -19,7 +19,7 @@ def test_launch_hint_names_the_entry_point():
     hint = launch_hint()
     assert hint == {
         "app_id": "epy_dynamo",
-        "entry_point": "epy_dynamo._api",
+        "entry_point": "epy_dynamo.dynamo",
     }
 
 

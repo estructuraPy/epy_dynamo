@@ -13,7 +13,7 @@ Autodesk tools and the suite::
 
     from epy_dynamo import PipelineConfig
 
-The GUI entry point is ``epy_dynamo._api:main``.
+The GUI entry point is ``epy_dynamo.dynamo:main``.
 """
 
 from __future__ import annotations
